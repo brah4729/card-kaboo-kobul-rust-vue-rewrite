@@ -6,7 +6,7 @@
  * seat. There is no `GameState` in the browser at all: a card this player may
  * not see was never transmitted, so no amount of clicking can reveal one.
  */
-import { computed, nextTick, ref, watch } from 'vue';
+import { computed, defineAsyncComponent, nextTick, ref, watch } from 'vue';
 import type { CardRef } from '@/generated/CardRef';
 import type { Projection } from '@/generated/Projection';
 import { OWN_HAND_DECISIONS, activeIntent, selectableFor, type Intent } from '@/lib/intent';
@@ -19,6 +19,9 @@ import Hand from './Hand.vue';
 import PeekTray from './PeekTray.vue';
 import Scoreboard from './Scoreboard.vue';
 import StatusPill from './StatusPill.vue';
+
+/** Three.js is only fetched by players who are looking at the 3D table. */
+const Table3D = defineAsyncComponent(() => import('./Table3D.vue'));
 
 const props = defineProps<{ game: Game; view: Projection }>();
 const emit = defineEmits<{ quit: [] }>();
@@ -167,12 +170,39 @@ watch(
   { immediate: true },
 );
 
+/**
+ * 3D table or flat table. 3D by default where WebGL exists; the choice is a
+ * per-device preference, remembered, and best-effort like every other storage
+ * read in the app (private windows throw).
+ */
+const TABLE_KEY = 'kaboo.table';
+const webgl = typeof window !== 'undefined' && 'WebGLRenderingContext' in window;
+const in3d = ref(webgl && readTable() !== '2d');
+function readTable(): string | null {
+  try {
+    return localStorage.getItem(TABLE_KEY);
+  } catch {
+    return null;
+  }
+}
+function setTable(on: boolean): void {
+  in3d.value = on;
+  try {
+    localStorage.setItem(TABLE_KEY, on ? '3d' : '2d');
+  } catch {
+    // Not remembered. The toggle still works for this visit.
+  }
+}
+
+/** Every pickable slot, the player's own included, as the 3D table takes them. */
+const pickable = computed(() => new Map(selectable.value).set(you.value, ownSelectable.value));
+
 const tap = () => props.game.send({ type: 'TAP', playerId: you.value, seenSeq: props.view.discardSeq });
 </script>
 
 <template>
   <main class="kb-table kb-table--game">
-    <CardFlights :view="view" />
+    <CardFlights v-if="!in3d" :view="view" />
     <header class="kb-topbar">
       <span class="kb-chip kb-chip--dark">Room {{ view.roomCode }}</span>
       <span class="kb-label">Round {{ view.round }}/{{ view.rounds }}</span>
@@ -183,6 +213,9 @@ const tap = () => props.game.send({ type: 'TAP', playerId: you.value, seenSeq: p
       >
         {{ game.live.value ? 'live' : 'reconnecting' }}
       </span>
+      <button v-if="webgl" type="button" class="kb-btn kb-btn--small" :aria-pressed="in3d" @click="setTable(!in3d)">
+        3D
+      </button>
       <button type="button" class="kb-btn kb-btn--small" @click="emit('quit')">Leave</button>
     </header>
 
@@ -191,7 +224,17 @@ const tap = () => props.game.send({ type: 'TAP', playerId: you.value, seenSeq: p
     <div class="kb-board">
       <Scoreboard :view="view" />
 
-      <section class="kb-centre" aria-label="Table">
+      <Table3D
+        v-if="in3d"
+        :view="view"
+        :selectable="pickable"
+        :live-slots="liveSlots"
+        :selected="picks[0] ?? null"
+        :peeks="game.peeks.value"
+        @select="onSlot"
+        @unavailable="setTable(false)"
+      />
+      <section v-else class="kb-centre" aria-label="Table">
         <div class="kb-opponents">
           <article v-for="p in opponents" :key="p.id" class="kb-seat">
             <h3 class="kb-label">{{ p.name }} {{ p.handCount === 0 ? '· empty' : `· ${p.handCount} cards` }}</h3>

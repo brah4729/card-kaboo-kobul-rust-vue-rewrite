@@ -35,7 +35,7 @@
 | **R3** | Protocol + room + sessions + the HTTP edge | ✅ **done** — 66 tests |
 | **R4** | Worker + Durable Object + WebSocket + alarm | ✅ **done** — `bun run smoke` 29/29 against `wrangler dev`; alarm verified firing with every client idle |
 | **R5** | Vue frontend | ✅ **done** — 34 web tests; every effect sub-flow driven in two real browsers (`scripts/ui-drive.js`) |
-| **R6** | Deploy to `*.workers.dev`, real phones | 🔴 **blocked on the owner** — needs `wrangler login` (§10) |
+| **R6** | Deploy to `*.workers.dev`, real phones | 🟡 **deployed 2026-12-06** — <https://kaboo.acknowledgeteams.workers.dev>; smoke 29/29 and the UI drive pass live. Real phones not yet checked (§10) |
 | **M5** | Up to 8 players: the 3–8 seat layout around the table | ⚪ **not started** — engine and transport support 8 today |
 
 `bun run verify` is green: `cargo fmt --check`, clippy with `-D warnings` (native **and** wasm32),
@@ -46,9 +46,10 @@ arrived as a `RoomView` projected for one seat, so a card that player may not se
 transmitted. Moves are HTTP POSTs, the room lives in its Durable Object, and each player's socket
 receives only that player's projection.
 
-**Not yet proven:** anything on Cloudflare's real network. Everything above ran under `wrangler dev`
-(workerd locally, SQLite-backed Durable Objects, real WebSockets, real alarms) — the same runtime, but
-not the same edge. No real phone has touched the Vue build.
+**Proven on Cloudflare's network (2026-12-06):** `bun run smoke` (29/29) and `scripts/ui-drive.js`
+(every effect, Skip, an off-turn tap, no console errors) both pass against the deployed Worker.
+**Not yet proven:** an alarm firing live with every client idle (verified only under `wrangler dev`),
+and any real phone.
 
 ---
 
@@ -84,7 +85,10 @@ bun run cards            # re-render web/public/cards/ from the pinned upstream 
   TypeScript was not committed with them. Never edit those files by hand.
 - **Driving the UI:** `scripts/ui-drive.js` is a Playwright function (run it through Playwright's
   `browser_run_code` with the file) that opens two isolated phone-sized contexts and plays create →
-  join → deal → peek → every effect → skip → an off-turn tap, asserting as it goes.
+  join → deal → peek → every effect → skip → an off-turn tap, asserting as it goes. It pins the
+  **2D** table (it reads that DOM: `.kb-you`, `data-flight`). The 3D table passes the same drive with
+  three selector swaps (the drawn card's label lives on `.kb-3d [aria-label^=…]`, pickable cards are
+  `.kb-3d__hit`, and the deal is waited on by "Look at cards 3 and 4") — last run 2026-12-06, ALL GOOD.
 
 **Secrets.** One, required: **`ROOM_SECRET`**, the HMAC key that signs session tokens.
 Production: `wrangler secret put ROOM_SECRET`. Local: `.dev.vars` (gitignored), written by
@@ -122,13 +126,15 @@ crates/
 web/                  ← Vue 3 + TypeScript SPA (Vite)
   src/App.vue           Join → Room (Lobby | Game). One question: is there a stored seat?
   src/components/       RoomScreen (mounts useGame once) · LobbyScreen · JoinScreen · GameScreen ·
-                        ActionBar · Card · Hand · CardFlights · PeekTray · StatusPill · Scoreboard · GameLog
+                        ActionBar · Card · Hand · CardFlights · PeekTray · StatusPill · Scoreboard · GameLog ·
+                        Table3D (the 3D centre: canvas + real <button>s laid over the cards)
   src/lib/              api.ts (the only fetch) · socket.ts (the room WebSocket + HTTP fallback) ·
                         useGame.ts (the composable) · session.ts · intent.ts · flights.ts (pure) · cards.ts · protocol.ts
+  src/lib/table3d/      layout.ts (pure: a pose per place) · scene.ts (Three.js) · textures.ts (card art)
   src/generated/        ts-rs output — never edit
   src/styles/           tokens.css ← the ONLY place raw values are defined. game.css is layout only.
   public/cards/         54 PNGs (52 + 2 jokers), public domain — see public/cards/README.md
-  tests/                flights · intent (incl. the tap-bug regression) · socket + notice labels
+  tests/                flights · intent (incl. the tap-bug regression) · socket + notice labels · table3d (layout)
 scripts/  smoke.mjs (HTTP + WS against a running Worker) · ui-drive.js (two browsers) · dev-secret.mjs · cards.mjs
 wrangler.toml         Worker + assets (SPA fallback, /api/* to the Worker first) + ROOM binding + SQLite migration
 ```
@@ -299,6 +305,7 @@ after ~12h of no writes** (Redis `EXPIRE`, refreshed on every write).
 | 2026-10-16 | **The tests moved with the code, and the old seeds still mean the same deal.** `mulberry32` and Fisher–Yates are bit-for-bit ports (a test pins values computed with the TS generator); property tests use proptest with `RngSeed::Fixed(20261015)`; every named regression became a named Rust test | Seed 1050406591 still ends its fuzz round at step 118, exactly as recorded in TS. Mutation checks (5 engine paths, 1 room path) all turn the suite red | Re-deriving expectations from the new code (would test the port against itself) |
 | 2026-10-16 | **The Vue UI fixes two legacy UI lies:** the Queen's target excludes your own cards (the engine refuses them), and the deck-out buttons are shown only to the drawer | Both were buttons that could only produce `That did not work.` — the §9 rule "if the UI can do something, the engine must accept it" applied to the client too | — |
 | 2026-10-17 | **Found by driving the UI, not by a test: in Vue, read a computed before mutating what it derives from.** `GameScreen.onSlot` reset `chosen` and then switched on `intent` — which is computed from `chosen`, so every pick was a pick with no intent and nothing was sent | The React version captured the intent at render time; Vue's computed is live. It looked like "Swap does nothing" in the browser and was invisible to every unit test. Now captured into a local first, with a comment | — |
+| 2026-12-06 | **A 3D table (Three.js), the default where WebGL exists; the flat table stays one tap away** (`3D` in the top bar, remembered per device under `kaboo.table`). Plain white room; cards lie face-down on it; the card you drew is **held up in your hand** in front of the camera; another player's drawn card stands at their seat, back to you; an open peek notice lifts that card at its slot, face to you. Every `planFlights` move is flown as a ghost on an arc that turns over when the face changes, plus a deal at each new round | Fed from the same projection and the same peek notices as the 2D table, so it cannot show more: a face-down card's front material is the back texture too. Controls are real transparent `<button>`s placed over each card every frame (min 44px), with the 2D labels, so keyboard, screen readers and the UI drive work unchanged. Three.js is a lazy chunk (~138 KB gzip) fetched only in 3D. The table is sized to the visible board, so a notice that grows the dock shrinks the scene instead of hiding your own row | TresJS (a second abstraction over the same library); raycast picking on the canvas (no focus, no labels, no 44px floor); 3D as opt-in (it is what the owner asked for); holding your whole hand fanned (in Kaboo you do not know your own cards) |
 
 ---
 
@@ -451,10 +458,11 @@ moved nothing pushes nothing; a moved clock (alarm or lazy read) pushes to every
 
 ## 10. Next steps
 
-1. **Deploy (R6). Blocked on the owner, not on code.** Run `! npx wrangler login` in this session,
-   then `npx wrangler secret put ROOM_SECRET` (a value from `openssl rand -hex 32`) and `bun run deploy`.
-   Then `KABOO_BASE=https://kaboo.<account>.workers.dev bun run smoke`, and the UI drive with its
-   `BASE` pointed at the same URL.
+1. **Deployed (R6), 2026-12-06:** <https://kaboo.acknowledgeteams.workers.dev>. To redeploy:
+   `bun run deploy` (needs `npx wrangler login` once per machine). `ROOM_SECRET` is set as a Worker
+   secret; changing it signs every current player out. Re-check a deploy with
+   `KABOO_BASE=https://kaboo.acknowledgeteams.workers.dev bun run smoke`, and the UI drive with its
+   `BASE` pointed at the same URL. Not yet checked live: an alarm firing with every client idle.
 2. **Real hardware.** Only ever measured in headless Chromium. Check on a real phone: the dock clears
    the home indicator, the hand row stays one row and scrolls sideways, *Remember it* is reachable
    one-handed, hover does nothing on touch, and the socket survives the phone sleeping (it should

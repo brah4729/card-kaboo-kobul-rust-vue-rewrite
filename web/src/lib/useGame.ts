@@ -38,6 +38,12 @@ export interface Peek {
    * face-up anyway, so a reminder has stopped being information.
    */
   round: number;
+  /**
+   * The slot that was looked at, when the event names one (a `peeked`), so the
+   * 3D table can hold that card up while the notice is open. Never set from
+   * the view: like the label, it comes from the event alone.
+   */
+  at?: { playerId: string; slot: number };
 }
 
 export interface Game {
@@ -118,7 +124,16 @@ export function useGame(session: StoredSession, onLost: () => void): Game {
       peeks.value = [
         // Prune-on-insert: notices from an earlier round go, here and only here.
         ...peeks.value.filter((p) => p.round === round),
-        ...fresh.map((e) => ({ key: e.seq, card: e.card!, label: labelFor(e, sync.room.you, names), round })),
+        ...fresh.map((e) => ({
+          key: e.seq,
+          card: e.card!,
+          label: labelFor(e, sync.room.you, names),
+          round,
+          at:
+            e.type === 'peeked' && e.playerId !== undefined && typeof e.slot === 'number'
+              ? { playerId: e.playerId, slot: e.slot }
+              : undefined,
+        })),
       ];
     }
     // `eventSeq` is room-wide, so advancing to it is correct: every event

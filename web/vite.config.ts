@@ -9,6 +9,9 @@ import vue from '@vitejs/plugin-vue';
  */
 export default defineConfig({
   plugins: [vue()],
+  // The 3D table's chunk is Three.js itself (~550 KB raw, ~140 KB gzip), lazy
+  // and fetched only by players on the 3D table. Warn above that, not at it.
+  build: { chunkSizeWarningLimit: 600 },
   resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
   server: {
     proxy: { '/api': { target: 'http://127.0.0.1:8787', ws: true } },

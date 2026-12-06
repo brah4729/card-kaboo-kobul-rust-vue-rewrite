@@ -14,6 +14,9 @@ async (page) => {
 
   const mk = async (name) => {
     const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    // This drive reads the flat table's DOM (hands, piles, data-flight
+    // anchors), so it pins the 2D view; the 3D table is the default otherwise.
+    await ctx.addInitScript(() => localStorage.setItem('kaboo.table', '2d'));
     const p = await ctx.newPage();
     const errors = [];
     p.on('pageerror', (e) => errors.push(String(e)));

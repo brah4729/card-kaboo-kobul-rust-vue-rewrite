@@ -911,3 +911,62 @@ button.kb-card:enabled:active {
     overflow-y: visible;
   }
 }
+
+/* =============================================================================
+ * The 3D table (Table3D.vue): a canvas, with the controls laid over it.
+ * ========================================================================== */
+.kb-3d {
+  position: relative;
+  /* Its own height on a phone, where the board is one scrolling column: with a
+     flex basis of 0 it would shrink to its (absolutely positioned) content, nothing. */
+  flex: none;
+  /* Table3D.vue sets the real height: what the board shows below the scoreboard. */
+  height: 20rem;
+  overflow: hidden;
+  background: var(--c-bg);
+  /* The scene is the board; dragging a finger across it must not scroll the page sideways. */
+  touch-action: pan-y;
+}
+
+.kb-3d__canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.kb-3d__overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+/* Positioned every frame by transform from the scene; never laid out by flow. */
+.kb-3d__hit,
+.kb-3d__spot,
+.kb-3d__tag {
+  position: absolute;
+  left: 0;
+  top: 0;
+  will-change: transform;
+}
+
+.kb-3d__hit {
+  pointer-events: auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.kb-3d__hit:focus-visible {
+  outline: 3px solid var(--c-primary);
+  outline-offset: 2px;
+}
+
+.kb-3d__tag {
+  white-space: nowrap;
+}
+
+
