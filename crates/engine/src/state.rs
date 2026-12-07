@@ -120,9 +120,12 @@ pub fn discard_top(state: &GameState) -> Option<CardId> {
     state.discard.last().copied()
 }
 
-pub fn push_discard(state: &mut GameState, card_id: CardId) {
+/// Put a card on the discard pile, recording who put it there: that player
+/// may not tap it (unless `rules.tap_own_discard`).
+pub fn push_discard(state: &mut GameState, card_id: CardId, by: &str) {
     state.discard.push(card_id);
     state.discard_seq += 1;
+    state.discard_by = Some(by.to_string());
 }
 
 /// Removes and returns the top of the draw pile (index 0).
@@ -150,6 +153,7 @@ fn fresh_round_fields(state: &mut GameState) {
     state.deck.clear();
     state.discard.clear();
     state.discard_seq = 0;
+    state.discard_by = None;
     state.set_aside = None;
     state.drawn = None;
     state.held_card_id = None;
@@ -236,6 +240,7 @@ pub fn create_game(
         deck: Vec::new(),
         discard: Vec::new(),
         discard_seq: 0,
+        discard_by: None,
         set_aside: None,
         drawn: None,
         held_card_id: None,

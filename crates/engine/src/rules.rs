@@ -18,6 +18,8 @@ impl Default for RuleConfig {
             tap_closes_on_discard_change: true,
             // Abandoning a claimed tap draws a penalty card (AGENTS.md §6).
             tap_timeout_is_wrong_tap: true,
+            // You may not tap the card you just put down yourself (owner's rule, 2026-12-08).
+            tap_own_discard: false,
             // Deterministic, and leaks nothing, unlike a "closest to the caller" rule.
             tie_break: TieBreak::SeatOrder,
             // Five rounds, then the lowest cumulative score wins (AGENTS.md §6).

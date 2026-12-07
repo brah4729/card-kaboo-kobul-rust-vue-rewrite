@@ -30,7 +30,13 @@ tapClosesOnDiscardChange: boolean,
 /**
  * Does abandoning a claimed tap draw a penalty card? Default ON.
  */
-tapTimeoutIsWrongTap: boolean, tieBreak: TieBreak, endCondition: EndCondition, rounds: number, scoreLimit: number, kabooPenaltyMode: KabooPenaltyMode, kabooPenaltyPoints: number, 
+tapTimeoutIsWrongTap: boolean, 
+/**
+ * May the player who put the top card on the discard tap it? Default OFF:
+ * a tap answers someone ELSE's discard. `serde(default)` so a room stored
+ * before this flag existed loads with the default.
+ */
+tapOwnDiscard: boolean, tieBreak: TieBreak, endCondition: EndCondition, rounds: number, scoreLimit: number, kabooPenaltyMode: KabooPenaltyMode, kabooPenaltyPoints: number, 
 /**
  * Hard guard so a round can never run forever. See AGENTS.md §6.
  */

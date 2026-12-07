@@ -286,3 +286,93 @@ fn tick_alone_resolves_an_abandoned_tap() {
     assert!(t.state.tap.is_none());
     assert_eq!(t.hand_of("p1").len(), 5);
 }
+
+// --- whose discard -------------------------------------------------------------------
+// A tap answers ANOTHER player's discard: whoever put the top card down may not
+// tap it (`rules.tap_own_discard`, default off). Everyone else still can.
+
+/// p2 (the turn player) draws a 7 and throws it on the pile; p1 and p3 hold 7s.
+fn after_p2_discards(rules: RuleConfig) -> Table {
+    let mut t = Table::with_rules(3, rules);
+    t.finish_peek();
+    arrange(
+        &mut t,
+        ArrangeSpec::default()
+            .hand("p1", &[cid(Seven, H), cid(Two, S), cid(Three, S), cid(Four, S)])
+            .hand("p2", &[cid(Seven, S), cid(Five, D), cid(Six, D), cid(Eight, D)])
+            .hand("p3", &[cid(Seven, D), cid(Five, S), cid(Six, S), cid(Eight, S)])
+            .deck(&[cid(Seven, C), cid(Nine, H), cid(Ten, H)])
+            .discard(&[cid(Two, H)]),
+    );
+    assert_eq!(t.turn_id(), "p2");
+    t.ok(draw("p2"));
+    t.ok(discard("p2"));
+    assert_eq!(t.state.discard.last().copied(), Some(cid(Seven, C)));
+    t
+}
+
+#[test]
+fn refuses_a_tap_on_your_own_discard() {
+    let mut t = after_p2_discards(RuleConfig::default());
+    let seq = t.state.discard_seq;
+    let refused = t.fail(tap("p2", seq));
+    assert_eq!(refused.error.unwrap().code, EngineErrorCode::Illegal);
+    assert!(t.state.tap.is_none(), "a refused tap claims nothing");
+}
+
+#[test]
+fn lets_an_opponent_tap_your_discard() {
+    let mut t = after_p2_discards(RuleConfig::default());
+    claim(&mut t, "p1");
+    assert_eq!(tapper(&t), "p1");
+}
+
+#[test]
+fn does_not_offer_the_tap_to_the_player_who_discarded() {
+    let t = after_p2_discards(RuleConfig::default());
+    let mine = t.view("p2");
+    assert!(!mine.can_tap);
+    assert!(!mine.legal_actions.contains(&kaboo_engine::ActionType::Tap));
+    let theirs = t.view("p1");
+    assert!(theirs.can_tap);
+    assert!(theirs.legal_actions.contains(&kaboo_engine::ActionType::Tap));
+}
+
+#[test]
+fn a_successful_tap_makes_the_tapper_the_discarder() {
+    // p1 taps their 7 onto p2's 7. p1 may not tap again on their own card;
+    // p2 and p3 may.
+    let mut t = after_p2_discards(RuleConfig::default());
+    claim(&mut t, "p1");
+    t.ok(tap_choose("p1", r("p1", 0)));
+    if t.state.tap.is_some() {
+        t.ok(tap_decline("p1"));
+    }
+    assert_eq!(t.state.discard.last().copied(), Some(cid(Seven, H)));
+    assert!(!t.view("p1").can_tap);
+    assert!(t.view("p2").can_tap);
+    let seq = t.state.discard_seq;
+    assert_eq!(t.fail(tap("p1", seq)).error.unwrap().code, EngineErrorCode::Illegal);
+    claim(&mut t, "p3");
+}
+
+#[test]
+fn opens_the_uncovered_card_to_everyone_after_a_draw_from_the_discard() {
+    // Who put the card underneath is not tracked, so nobody is shut out of it.
+    let mut t = after_p2_discards(RuleConfig::default());
+    t.ok(skip("p2")); // the 7's effect, so the turn moves on to p3
+    assert_eq!(t.turn_id(), "p3");
+    t.ok(take("p3"));
+    assert!(t.state.discard_by.is_none());
+    for p in ["p1", "p2", "p3"] {
+        assert!(t.view(p).can_tap, "{p} may tap the uncovered card");
+    }
+}
+
+#[test]
+fn the_house_rule_can_allow_tapping_your_own_discard() {
+    let rules = RuleConfig { tap_own_discard: true, ..RuleConfig::default() };
+    let mut t = after_p2_discards(rules);
+    claim(&mut t, "p2");
+    assert_eq!(tapper(&t), "p2");
+}

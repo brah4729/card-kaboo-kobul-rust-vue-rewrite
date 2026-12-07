@@ -273,6 +273,8 @@ fn handle_draw(
         state.discard.pop();
         // The top changed, so anyone who claimed a tap against the old top is stale.
         state.discard_seq += 1;
+        // Who put the uncovered card there is not tracked: it is open to everyone.
+        state.discard_by = None;
         state.drawn = Some(Drawn { card_id: top, from: DrawSource::Discard, by: player_id.into() });
         state.phase = Phase::Drawn;
         state.turn_deadline = ctx.now + state.rules.turn_deadline_ms;
@@ -356,7 +358,7 @@ fn handle_swap(
     let replaced = p.hand[slot];
     set_slot(state, player_id, slot, d.card_id);
     if let Some(r) = replaced {
-        push_discard(state, r);
+        push_discard(state, r, player_id);
     }
     state.drawn = None;
 
@@ -375,7 +377,7 @@ fn handle_discard(state: &mut GameState, player_id: &str, ctx: &mut Ctx, events:
     let Some(d) = state.drawn.take() else { return Err(illegal()) };
 
     let c = card(d.card_id);
-    push_discard(state, d.card_id);
+    push_discard(state, d.card_id, player_id);
 
     add_log(state, LogEntry::new(state.round, LogKind::Discarded).actor(player_id));
     emit(
@@ -424,7 +426,7 @@ fn handle_final_swap(
             // The replaced card still has to go somewhere, or a card id would
             // vanish from the accounting. It lands on the discard, with no effect.
             if let Some(r) = replaced {
-                push_discard(state, r);
+                push_discard(state, r, player_id);
             }
             add_log(state, LogEntry::new(round, LogKind::FinalSwap).actor(player_id).text("swapped"));
             emit(events, EngineEvent { by: Some(player_id.into()), slot: Some(slot), ..ev(EventType::FinalSwap) });

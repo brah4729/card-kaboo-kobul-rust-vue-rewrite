@@ -17,7 +17,7 @@ use ts_rs::TS;
 
 use crate::cards::{occupied_count, public_card};
 use crate::state::{PEEK_SLOTS, get_player};
-use crate::tap::can_tap_now;
+use crate::tap::can_tap_for;
 use crate::types::{
     ActionType, DrawSource, GameResult, GameState, LogEntry, Millis, Phase, PlayerId, PublicCard, Rank, RoundResult,
     RuleConfig,
@@ -201,7 +201,7 @@ pub fn legal_actions(state: &GameState, viewer_id: &str) -> Vec<ActionType> {
     let Some(me) = get_player(state, viewer_id) else { return out };
 
     let is_turn = state.players.get(state.turn_seat).is_some_and(|p| p.id == viewer_id);
-    let tap_open = can_tap_now(state);
+    let tap_open = can_tap_for(state, viewer_id);
 
     match state.phase {
         Phase::Peek => {
@@ -367,7 +367,7 @@ pub fn project(state: &GameState, viewer_id: &str) -> Projection {
             final_swap: state.final_swap_deadline,
         },
         peekable_slots: peekable_slots(state, viewer_id),
-        can_tap: can_tap_now(state),
+        can_tap: can_tap_for(state, viewer_id),
         legal_actions: legal_actions(state, viewer_id),
         log: state.log[log_from..].to_vec(),
         round_result: state.round_result.clone(),

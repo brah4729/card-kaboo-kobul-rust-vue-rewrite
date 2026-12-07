@@ -36,7 +36,8 @@ fn turn_move(view: &Projection, actor: &str) -> Option<Action> {
     legal.contains(&Discard).then(|| act::discard(actor))
 }
 
-/// Play until somebody could tap the pile, without ever tapping.
+/// Play until somebody could tap the pile, without ever tapping. Returns the
+/// discard sequence and the player who put the top card down (who may not tap it).
 fn reach_a_tap(server: &mut Server, code: &str, seats: &[common::Seat]) -> Option<(u32, PlayerId)> {
     for _ in 0..600 {
         let state = server.state(code);
@@ -44,6 +45,7 @@ fn reach_a_tap(server: &mut Server, code: &str, seats: &[common::Seat]) -> Optio
             return None;
         }
         let turn = state.players[state.turn_seat].id.clone();
+        let (discarder, tapped) = (state.discard_by.clone(), state.tap.is_some());
         let actor = seats.iter().find(|s| s.id == turn)?.clone();
         let sync = server.read(code, &actor.token, 0);
         let view = projection(&sync).clone();
@@ -52,8 +54,16 @@ fn reach_a_tap(server: &mut Server, code: &str, seats: &[common::Seat]) -> Optio
             server.advance(60_000);
             continue;
         }
-        if view.can_tap && view.tap.is_none() {
-            return Some((view.discard_seq, turn));
+        // A tappable discard put down by a known player, who is the one seat
+        // that may not tap it. Read from a seat that may.
+        if let Some(by) = discarder
+            && !tapped
+            && let Some(other) = seats.iter().find(|s| s.id != by)
+        {
+            let theirs = projection(&server.read(code, &other.token, 0)).clone();
+            if theirs.can_tap {
+                return Some((theirs.discard_seq, by));
+            }
         }
         match turn_move(&view, &actor.id) {
             Some(mv) => {
@@ -167,8 +177,9 @@ fn rejects_a_tampered_or_missing_token() {
 fn race(seed: u32, reverse: bool) {
     let mut server = Server::new(seed);
     let (code, seats) = server.deal(&["Ana", "Bo", "Cy"]);
-    let (seq, turn) = reach_a_tap(&mut server, &code, &seats).expect("never reached a tappable discard");
-    let mut tappers: Vec<_> = seats.iter().filter(|s| s.id != turn).cloned().collect();
+    let (seq, discarder) = reach_a_tap(&mut server, &code, &seats).expect("never reached a tappable discard");
+    // Everyone but the player who put the card down may tap it.
+    let mut tappers: Vec<_> = seats.iter().filter(|s| s.id != discarder).cloned().collect();
     if reverse {
         tappers.reverse();
     }
@@ -199,8 +210,8 @@ fn says_too_late_whichever_order_the_two_taps_arrive_in() {
 fn refuses_a_tap_built_from_a_discard_that_has_since_changed() {
     let mut server = Server::new(45);
     let (code, seats) = server.deal(&["Ana", "Bo"]);
-    let (seq, turn) = reach_a_tap(&mut server, &code, &seats).expect("a tappable discard");
-    let actor = seats.iter().find(|s| s.id != turn).unwrap().clone();
+    let (seq, discarder) = reach_a_tap(&mut server, &code, &seats).expect("a tappable discard");
+    let actor = seats.iter().find(|s| s.id != discarder).unwrap().clone();
     let result = server.act(&code, &actor.token, &act::tap(&actor.id, seq + 1));
     assert_eq!(result.refusal.unwrap().code, EngineErrorCode::Stale);
 }

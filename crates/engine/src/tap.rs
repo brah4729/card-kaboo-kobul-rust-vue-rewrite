@@ -18,6 +18,13 @@ pub fn can_tap_now(state: &GameState) -> bool {
     matches!(state.phase, Phase::TurnStart | Phase::Drawn | Phase::Effect) && discard_top(state).is_some()
 }
 
+/// Whether THIS player may tap now: the table is open for taps, and the top of
+/// the discard was not put there by them. A tap answers another player's
+/// discard; matching your own card as you lay it down is not a tap.
+pub fn can_tap_for(state: &GameState, player_id: &str) -> bool {
+    can_tap_now(state) && (state.rules.tap_own_discard || state.discard_by.as_deref() != Some(player_id))
+}
+
 /// Give the tapper a penalty card from the top of the draw pile.
 ///
 /// Penalty cards ALWAYS land in the hand, even when they turn out to be the
@@ -69,7 +76,7 @@ fn claim_tap(
     if state.tap.is_some() {
         return Err(err(EngineErrorCode::TooLate));
     }
-    if !can_tap_now(state) {
+    if !can_tap_for(state, player_id) {
         return Err(illegal());
     }
     // The client tells us which discard top it was reacting to. Tapping a view
@@ -117,7 +124,7 @@ fn choose_tap_card(
     }
 
     clear_slot(state, &target.player_id, target.slot);
-    push_discard(state, picked_id);
+    push_discard(state, picked_id, player_id);
     if let Some(tap) = state.tap.as_mut() {
         tap.source = Some(target.clone());
     }

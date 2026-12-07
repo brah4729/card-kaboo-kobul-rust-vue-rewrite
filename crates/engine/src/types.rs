@@ -318,6 +318,11 @@ pub struct RuleConfig {
     pub tap_closes_on_discard_change: bool,
     /// Does abandoning a claimed tap draw a penalty card? Default ON.
     pub tap_timeout_is_wrong_tap: bool,
+    /// May the player who put the top card on the discard tap it? Default OFF:
+    /// a tap answers someone ELSE's discard. `serde(default)` so a room stored
+    /// before this flag existed loads with the default.
+    #[serde(default)]
+    pub tap_own_discard: bool,
     pub tie_break: TieBreak,
     pub end_condition: EndCondition,
     pub rounds: u32,
@@ -391,6 +396,11 @@ pub struct GameState {
     pub discard: Vec<CardId>,
     /// Bumped whenever the top of the discard pile changes. Stale taps are rejected against it.
     pub discard_seq: u32,
+    /// Who put the current top card on the discard, when that is known. `None`
+    /// after a draw from the discard uncovers an older card, and at a new round.
+    /// `serde(default)` so a room stored before this field existed still loads.
+    #[serde(default)]
+    pub discard_by: Option<PlayerId>,
     /// The declined last card, parked so every card id is accounted for exactly once.
     pub set_aside: Option<CardId>,
     pub drawn: Option<Drawn>,
