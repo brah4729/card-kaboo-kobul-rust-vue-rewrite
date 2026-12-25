@@ -198,7 +198,7 @@ fn penalty_table() -> Table {
         ArrangeSpec::default()
             .hand("p1", &[cid(A, H), cid(Two, S), cid(Three, S), cid(Four, S)])
             .deck(&[cid(Nine, D), cid(Ten, D), cid(J, D)])
-            .discard(&[cid(Seven, C)]),
+            .discard(&[cid(Five, C), cid(Seven, C)]),
     );
     t
 }
@@ -209,12 +209,14 @@ fn wrong_tap(t: &mut Table) -> kaboo_engine::ApplyResult {
 }
 
 #[test]
-fn draws_a_blind_penalty_card_into_the_tappers_hand() {
+fn a_wrong_tap_moves_the_top_discard_into_the_tappers_hand() {
     let mut t = penalty_table();
-    let before = t.hand_of("p1").len();
+    let (before, deck) = (t.hand_of("p1").len(), t.state.deck.clone());
     wrong_tap(&mut t);
     assert_eq!(t.hand_of("p1").len(), before + 1);
-    assert_eq!(t.hand_of("p1")[before], Some(cid(Nine, D)));
+    assert_eq!(t.hand_of("p1")[before], Some(cid(Seven, C)));
+    assert_eq!(t.state.discard, vec![cid(Five, C)]);
+    assert_eq!(t.state.deck, deck, "the draw pile is not touched");
 }
 
 #[test]
@@ -233,7 +235,7 @@ fn never_hands_the_penalty_card_to_anyone_but_the_tapper() {
 }
 
 #[test]
-fn does_not_tell_the_tapper_what_the_penalty_card_is() {
+fn a_wrong_tap_never_shows_the_card_that_was_named() {
     let mut t = penalty_table();
     let result = wrong_tap(&mut t);
     assert!(!private_to(&result.events, "p1").iter().any(|e| e.kind == EventType::Peeked));
@@ -241,10 +243,14 @@ fn does_not_tell_the_tapper_what_the_penalty_card_is() {
 }
 
 #[test]
-fn frees_the_tap_so_somebody_else_may_try() {
+fn frees_the_tap_and_opens_the_uncovered_card_to_everyone() {
     let mut t = penalty_table();
+    let old = t.state.discard_seq;
     wrong_tap(&mut t);
     assert!(t.state.tap.is_none());
+    assert!(t.state.discard_by.is_none());
+    // The top changed, so a tap at the card that just left is stale.
+    assert_eq!(t.fail(tap("p2", old)).error.unwrap().code, EngineErrorCode::Stale);
     let seq = t.state.discard_seq;
     assert!(t.ok(tap("p2", seq)).error.is_none());
 }
@@ -259,6 +265,7 @@ fn charges_a_penalty_card_when_a_claimed_tap_times_out() {
     assert!(result.version_changed);
     assert!(t.state.tap.is_none());
     assert_eq!(t.hand_of("p1").len(), before + 1);
+    assert_eq!(t.hand_of("p1")[before], Some(cid(Seven, C)));
 }
 
 #[test]

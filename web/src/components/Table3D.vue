@@ -19,6 +19,7 @@ import { cardName } from '@/lib/cards';
 import { placeKey } from '@/lib/flights';
 import { CARD_H, DISCARD_X, DRAW_X, layoutTable } from '@/lib/table3d/layout';
 import { TableScene } from '@/lib/table3d/scene';
+import { dark } from '@/lib/theme';
 import type { Peek } from '@/lib/useGame';
 
 const props = defineProps<{
@@ -188,6 +189,13 @@ function fitHeight(): void {
   el.style.height = `${Math.max(room, 288)}px`;
 }
 
+/** The room is the page's own background, so the canvas has no visible edge. */
+function paintRoom(): void {
+  const page = getComputedStyle(document.documentElement).getPropertyValue('--c-bg').trim();
+  scene?.setRoom(page, dark.value);
+}
+watch(dark, paintRoom);
+
 onMounted(() => {
   if (!canvas.value || !host.value) return;
   if (host.value.parentElement) {
@@ -202,6 +210,7 @@ onMounted(() => {
     return;
   }
   scene.onFrame = place;
+  paintRoom();
   push();
 });
 

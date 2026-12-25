@@ -1,6 +1,6 @@
 // Drives two real browser contexts (two phones) through a game of Kaboo via
 // the UI only: create, join, deal, the opening peek and its Ready gate, turns,
-// every effect sub-flow (7/8, 9/10, J, Q, K), Skip, and an off-turn tap.
+// every effect sub-flow (7/8, 9/10, J, Q, K), Skip, and a tap.
 // Run through the Playwright MCP `browser_run_code` with this file.
 async (page) => {
   const BASE = 'http://127.0.0.1:8787'; // edit to drive a deployed URL
@@ -28,7 +28,7 @@ async (page) => {
   const players = [ana, ben];
   const other = (pl) => (pl === ana ? ben : ana);
   const settle = (ms = 350) => page.waitForTimeout(ms);
-  const status = async (pl) => (await pl.p.locator('.kb-status .kb-chip').textContent()).trim();
+  const status = async (pl) => (await pl.p.locator('.kb-status .kb-chip--dark').textContent()).trim();
   const tray = (pl) => pl.p.locator('.kb-peeks');
   const trayLabels = async (pl) => (await tray(pl).count()) ? await tray(pl).locator('figcaption').allTextContents() : [];
   const closeTray = async (pl) => {
@@ -69,13 +69,15 @@ async (page) => {
     check(!(await ben.p.getByRole('button', { name: 'Deal the cards' }).count()), 'only the host is offered the deal');
 
     await button(ana, 'Deal the cards').click();
-    await ben.p.getByText('peek at cards 3 and 4').first().waitFor({ timeout: 8000 });
+    await ben.p.getByText('Look at any 2 cards').first().waitFor({ timeout: 8000 });
     check(true, "the deal was pushed to Ben's lobby, and the socket survived it");
 
     // --- the opening peek ----------------------------------------------------
     for (const pl of players) {
       check((await pl.p.locator('.kb-you img.kb-card__face').count()) === 0, `${pl.name}: no face is shown in their own hand`);
       check((await pl.p.locator('.kb-opponents img.kb-card__face').count()) === 0, `${pl.name}: no opponent face is shown`);
+      // Cards 3 and 4: the ones looked at cannot be swapped on a first turn, and
+      // the turns below swap 1 and 2.
       await own(pl, 3).click();
       await settle();
       check((await trayLabels(pl)).includes('slot 3'), `${pl.name}: peeking card 3 opens the tray, labelled "slot 3"`);
@@ -83,7 +85,7 @@ async (page) => {
       await own(pl, 4).click();
       await settle();
       check((await trayLabels(pl)).length === 2, `${pl.name}: the second peek joins the first`);
-      check(!(await own(pl, 3).count()), `${pl.name}: card 3 is no longer pickable once seen`);
+      check(!(await own(pl, 2).count()), `${pl.name}: no third card is pickable after two looks`);
       await closeTray(pl);
       check(await button(pl, 'Ready').isEnabled(), `${pl.name}: Ready is offered once the tray is closed`);
       await button(pl, 'Ready').click();
@@ -129,19 +131,21 @@ async (page) => {
       }
       const opp = other(pl);
 
-      // An off-turn tap, once, through the opponent's own "Tap the pile" button.
-      if (!tapped && (await button(opp, 'Tap the pile').count())) {
-        await button(opp, 'Tap the pile').click();
+      // A tap, once, by the player whose turn it is: with two players the top of
+      // the pile is the other one's discard, and nobody may tap their own (AGENTS.md §6, 7b).
+      if (!tapped && (await button(pl, 'Tap the pile').count())) {
+        await button(pl, 'Tap the pile').click();
         await settle();
-        const hint = await opp.p.locator('.kb-actions__hint').first().textContent();
-        const pickable = await opp.p.locator('.kb-hand button.kb-card').count();
-        check(/matches the top of the pile/.test(hint) && pickable > 0, `off-turn tap: ${opp.name} is asked to pick, with ${pickable} cards pickable`);
-        check((await status(pl)).includes('tapped'), `${pl.name} is told ${opp.name} tapped`);
-        await opp.p.getByRole('button', { name: new RegExp(`^your cards slot 1:`) }).click();
+        const hint = await pl.p.locator('.kb-actions__hint').first().textContent();
+        const pickable = await pl.p.locator('.kb-hand button.kb-card').count();
+        check(/matches the top of the pile/.test(hint) && pickable > 0, `tap: ${pl.name} is asked to pick, with ${pickable} cards pickable`);
+        check((await status(opp)).includes('tapped'), `${opp.name} is told ${pl.name} tapped`);
+        // Card 4: a tap that matches empties the slot, and the effects below use 1 and 2.
+        await own(pl, 4).click();
         await settle(500);
-        if (await button(opp, 'Leave it empty').count()) await button(opp, 'Leave it empty').click();
+        if (await button(pl, 'Leave it empty').count()) await button(pl, 'Leave it empty').click();
         await settle(400);
-        check(!(await opp.p.locator('.kb-actions__hint').first().textContent()).includes('matches the top'), 'the tap resolved (right or wrong), and the table moved on');
+        check(!(await pl.p.locator('.kb-actions').textContent()).includes('matches the top'), 'the tap resolved (right or wrong), and the table moved on');
         tapped = true;
         continue;
       }
@@ -218,7 +222,7 @@ async (page) => {
 
     for (const [k] of want) check(done.has(k), `effect sub-flow driven: ${k}`);
     check(skipped, 'an effect was skipped');
-    check(tapped, 'an off-turn tap was driven');
+    check(tapped, 'a tap was driven');
     for (const pl of players) check(pl.errors.length === 0, `${pl.name}: no console errors (${pl.errors.slice(0, 3).join(' | ')})`);
   } catch (error) {
     log.push(`ERROR at [${at}] ${String(error).split('\n')[0]}`);

@@ -9,11 +9,9 @@ use crate::types::{CardId, CardRef, Ctx, GameState, LogEntry, LogKind, Phase, Pl
 pub const MIN_PLAYERS: usize = 2;
 pub const MAX_PLAYERS: usize = 8;
 
-/// The two slots a player may look at once, at the start of a round.
-///
-/// Slots 0,1 are the far row and 2,3 the near row of the physical 2×2 square.
-/// The app draws the four in one row, so these read as cards 3 and 4.
-pub const PEEK_SLOTS: [usize; 2] = [2, 3];
+/// How many of their own cards a player may look at, at the start of a round.
+/// Which ones is the player's choice; each card only once.
+pub const PEEK_COUNT: usize = 2;
 
 /// The log is for the UI; capped so a long game cannot bloat the stored record.
 const LOG_CAP: usize = 200;
@@ -70,6 +68,7 @@ pub fn new_player(id: &str, name: &str, seat: usize, hand_size: usize) -> Player
         connected: true,
         ready: false,
         peeked: vec![false; hand_size],
+        first_turn_locks: Vec::new(),
         called_kaboo: false,
         counter_kaboo: false,
         final_turn_done: false,
@@ -86,6 +85,8 @@ pub fn set_slot(state: &mut GameState, player_id: &str, index: usize, card_id: C
     assert!(index < p.hand.len(), "kaboo: slot {index} out of range");
     p.hand[index] = Some(card_id);
     p.generation[index] += 1;
+    // The lock is on the card they looked at, not on the place it lay.
+    p.first_turn_locks.retain(|&slot| slot != index);
 }
 
 pub fn clear_slot(state: &mut GameState, player_id: &str, index: usize) {
@@ -93,9 +94,10 @@ pub fn clear_slot(state: &mut GameState, player_id: &str, index: usize) {
     assert!(index < p.hand.len(), "kaboo: slot {index} out of range");
     p.hand[index] = None;
     p.generation[index] += 1;
+    p.first_turn_locks.retain(|&slot| slot != index);
 }
 
-/// Penalty cards land in a brand-new slot; hands may grow past the dealt size.
+/// An added card lands in a brand-new slot; hands may grow past the dealt size.
 pub fn append_slot(state: &mut GameState, player_id: &str, card_id: CardId) -> usize {
     let p = player_mut_or_panic(state, player_id);
     p.hand.push(Some(card_id));
@@ -106,6 +108,12 @@ pub fn append_slot(state: &mut GameState, player_id: &str, card_id: CardId) -> u
 
 pub fn slot_card(state: &GameState, r: &CardRef) -> Slot {
     get_player(state, &r.player_id).and_then(|p| p.hand.get(r.slot).copied().flatten())
+}
+
+/// HOUSE RULE: a player may not swap a card they looked at in the opening peek
+/// on their first turn. Only their own cards, and only against themselves.
+pub fn is_swap_locked(state: &GameState, by: &str, r: &CardRef) -> bool {
+    r.player_id == by && get_player(state, by).is_some_and(|p| p.first_turn_locks.contains(&r.slot))
 }
 
 pub fn is_slot_occupied(state: &GameState, r: &CardRef) -> bool {
@@ -126,6 +134,17 @@ pub fn push_discard(state: &mut GameState, card_id: CardId, by: &str) {
     state.discard.push(card_id);
     state.discard_seq += 1;
     state.discard_by = Some(by.to_string());
+}
+
+/// Move the top of the discard pile into a player's hand, in a slot of its own.
+/// Returns the card and its slot, or `None` when the pile is empty.
+pub fn take_discard_top(state: &mut GameState, player_id: &str) -> Option<(CardId, usize)> {
+    let top = state.discard.pop()?;
+    // The top changed, so a tap aimed at the old top is stale.
+    state.discard_seq += 1;
+    // Who put the uncovered card there is not tracked: it is open to everyone.
+    state.discard_by = None;
+    Some((top, append_slot(state, player_id, top)))
 }
 
 /// Removes and returns the top of the draw pile (index 0).
@@ -186,6 +205,7 @@ pub fn start_round(state: &mut GameState, ctx: &mut Ctx) {
         p.generation = vec![0; hand_size];
         p.ready = false;
         p.peeked = vec![false; hand_size];
+        p.first_turn_locks.clear();
         p.called_kaboo = false;
         p.counter_kaboo = false;
         p.final_turn_done = false;

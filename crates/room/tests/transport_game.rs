@@ -19,6 +19,9 @@ use common::{Seat, Server, leaked, projection};
 use kaboo_engine::testkit::{act, choose_move, hidden_card_ids};
 use kaboo_engine::{Action, EngineErrorCode, LogKind, Phase, PlayerId, Projection};
 
+/// Far above any real game: a whole robot-played game takes under 1000 steps.
+const STEP_LIMIT: usize = 2000;
+
 struct Table {
     server: Server,
     code: String,
@@ -181,17 +184,17 @@ fn reach_a_tap(t: &mut Table) -> Option<(u32, PlayerId)> {
 fn reaches_the_reveal_at_every_table_size() {
     for players in 2..=8 {
         let mut t = seat_table(players, 4000 + players as u32);
-        let progress = play_out(&mut t, 900, false);
+        let progress = play_out(&mut t, STEP_LIMIT, false);
         assert_eq!(progress.stuck, None, "{players} players stalled in {:?}", progress.phase);
         assert!(finished(&progress), "{players} players ended in {:?}", progress.phase);
-        assert!(progress.steps < 900, "{players} players ground to the step limit");
+        assert!(progress.steps < STEP_LIMIT, "{players} players ground to the step limit");
     }
 }
 
 #[test]
 fn scores_the_round_it_played_through_the_projection() {
     let mut t = seat_table(4, 777);
-    assert_eq!(play_out(&mut t, 900, false).stuck, None);
+    assert_eq!(play_out(&mut t, STEP_LIMIT, false).stuck, None);
     let token = t.seats[0].token.clone();
     let sync = t.server.read(&t.code, &token, 0);
     let view = projection(&sync);
@@ -204,7 +207,7 @@ fn lets_a_player_who_is_not_on_turn_win_a_tap() {
     let mut off_turn = 0;
     for seed in [11, 22, 33, 44] {
         let mut t = seat_table(3, seed);
-        let progress = play_out(&mut t, 900, false);
+        let progress = play_out(&mut t, STEP_LIMIT, false);
         assert_eq!(progress.stuck, None, "seed {seed} stalled in {:?}", progress.phase);
         off_turn += progress.taps_off_turn;
     }
@@ -243,7 +246,7 @@ fn settles_contested_taps_as_wins_and_losses_never_as_errors() {
 #[test]
 fn never_hands_any_player_a_card_they_may_not_see_move_after_move() {
     let mut t = seat_table(3, 20_261_016);
-    let progress = play_out(&mut t, 900, true);
+    let progress = play_out(&mut t, STEP_LIMIT, true);
     assert_eq!(progress.stuck, None, "stalled in {:?}", progress.phase);
     // Guard the guard: an audit that never ran, or never ran while anything was
     // hidden, would make "no leaks" true and worthless.
@@ -257,7 +260,7 @@ fn every_push_is_as_blind_as_a_response() {
     // the wire, so they get their own audit.
     let mut t = seat_table(3, 31);
     t.server.pushes.clear();
-    let progress = play_out(&mut t, 900, false);
+    let progress = play_out(&mut t, STEP_LIMIT, false);
     assert_eq!(progress.stuck, None);
     assert!(t.server.pushes.len() > 50, "only {} pushes were sent", t.server.pushes.len());
     // The final state is the strictest check available after the fact for the

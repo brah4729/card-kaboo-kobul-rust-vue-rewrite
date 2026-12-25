@@ -16,6 +16,8 @@
  * ========================================================================== */
 
 :root {
+  color-scheme: light;
+
   /* --- Colour ------------------------------------------------------------ */
   --c-bg: #ffffff; /* page */
   --c-surface: #f9fafb; /* panels, cards */
@@ -24,14 +26,26 @@
   --c-ink-soft: #364153;
   --c-ink-muted: #4a5565;
 
+  --c-shadow: #000000;
+
+  /* The cards. Set once and overridden by no theme: a card looks the same in
+     light and dark, exactly as its artwork does. */
+  --c-card-ink: #000000;
+  --c-card-paper: #ffffff;
+
   --c-primary: #0055ff;
-  --c-primary-press: #193cb8; /* also the "ink on tinted surface" colour */
+  --c-primary-press: #193cb8;
+  --c-primary-ink: #193cb8; /* text on --c-primary-soft */
+  --c-on-primary: #ffffff;
   --c-primary-soft: #dbeafe;
   --c-primary-line: #90c5ff;
 
   --c-highlight: #fef08a; /* KABOO — the loudest thing on screen */
+  --c-on-highlight: #000000;
+  --c-highlight-surface: #fef08a; /* the same cue behind text: whose turn, open notices */
 
   --c-danger: #fb2c36;
+  --c-on-danger: #ffffff;
   --c-danger-soft: #ffe2e2;
   --c-success: #008138;
   --c-success-soft: #dcfce7;
@@ -43,9 +57,9 @@
 
   --radius: 0; /* the reference computes 0 on every single element */
 
-  --shadow-sm: 2px 2px 0 0 var(--c-ink);
-  --shadow: 4px 4px 0 0 var(--c-ink);
-  --shadow-lg: 8px 8px 0 0 var(--c-ink);
+  --shadow-sm: 2px 2px 0 0 var(--c-shadow);
+  --shadow: 4px 4px 0 0 var(--c-shadow);
+  --shadow-lg: 8px 8px 0 0 var(--c-shadow);
 
   /* --- Type -------------------------------------------------------------- */
   --font-sans: 'Geist Sans', Geist, ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
@@ -107,6 +121,31 @@
   --ease: cubic-bezier(0.4, 0, 0.2, 1);
   --dur-flip: 240ms; /* card reveals are the one deliberate exception */
   --dur-landed: 1200ms; /* how long the ring stays on a card that just arrived; CardFlights holds the matching class for the same time */
+}
+
+/* --- Dark ------------------------------------------------------------------ */
+/* The page and the menus only (`lib/theme.ts` sets the attribute). Slate rather
+   than black, because a face-down card IS black and has to stand out on it.
+   `--c-card-*` is deliberately absent. */
+:root[data-theme='dark'] {
+  color-scheme: dark;
+
+  --c-bg: #28303b;
+  --c-surface: #303945;
+  --c-surface-2: #3a4453;
+  --c-ink: #f1f5f9;
+  --c-ink-soft: #cbd5e1;
+  --c-ink-muted: #b4bfcc;
+
+  --c-primary: #6ba1ff;
+  --c-primary-press: #93bbff;
+  --c-primary-ink: #dbeafe;
+  --c-on-primary: #000000;
+  --c-primary-soft: #1e3a66;
+
+  --c-highlight-surface: #4a3f0e;
+
+  --c-danger-soft: #5c1f24;
 }
 
 /* =============================================================================
@@ -187,7 +226,7 @@
 
 .kb-btn--primary {
   background: var(--c-primary);
-  color: var(--c-bg);
+  color: var(--c-on-primary);
 }
 .kb-btn--primary:hover:not(:disabled) {
   background: var(--c-primary-press);
@@ -198,7 +237,7 @@
 
 .kb-btn--danger {
   background: var(--c-danger);
-  color: var(--c-bg);
+  color: var(--c-on-danger);
 }
 
 /* KABOO is unmistakable: highlight yellow, black text, and an 8px shadow so it
@@ -206,7 +245,7 @@
    17:1 — never put white text on this. */
 .kb-btn--kaboo {
   background: var(--c-highlight);
-  color: var(--c-ink);
+  color: var(--c-on-highlight);
   box-shadow: var(--shadow-lg);
   font-weight: var(--fw-black);
 }
@@ -235,10 +274,16 @@
   color: var(--c-bg);
 }
 
+/* A clock about to run out: ink on the soft red, so it stays readable. */
+.kb-chip--urgent {
+  background: var(--c-danger-soft);
+  border-color: var(--c-danger);
+}
+
 /* blue-800 on blue-100 is 7.4:1 */
 .kb-chip--soft {
   background: var(--c-primary-soft);
-  color: var(--c-primary-press);
+  color: var(--c-primary-ink);
 }
 
 /* --- Type ---------------------------------------------------------------- */
@@ -275,9 +320,9 @@
   padding: 0;
   width: var(--card-w);
   aspect-ratio: 1 / var(--card-ratio);
-  border: var(--bw-2) solid var(--c-ink);
+  border: var(--bw-2) solid var(--c-card-ink);
   border-radius: var(--radius);
-  background: var(--c-bg);
+  background: var(--c-card-paper);
   box-shadow: var(--shadow-sm);
   font-family: var(--font-sans);
   font-weight: var(--fw-bold);
@@ -291,7 +336,7 @@
    a card back from the deck — a shut card must not read as "a card" from across
    the table, and nothing has to load for the ten of them in front of you. */
 .kb-card--down {
-  background: var(--c-ink);
+  background: var(--c-card-ink);
 }
 
 /* Selected for a swap/tap: lifted, and the only place we use a colour ring.
@@ -305,10 +350,11 @@
   translate: 0 -2px;
 }
 
-/* An empty slot stays visibly empty — hands are never compacted, because
-   players remember positions. */
+/* An empty pile, or the spot a tapper may still put a card in. */
 .kb-card--empty {
   background: transparent;
+  /* A gap in the table, not a card: it follows the page. */
+  border-color: var(--c-ink);
   border-style: dashed;
   box-shadow: none;
 }

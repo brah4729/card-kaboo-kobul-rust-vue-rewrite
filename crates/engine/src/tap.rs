@@ -4,10 +4,9 @@ use crate::cards::{card, matches_for_tap, public_card};
 use crate::errors::{Handled, err, illegal};
 use crate::events::{EngineEvent, EventType, emit, ev};
 use crate::state::{
-    add_log, append_slot, clear_slot, discard_top, draw_pile_empty, is_slot_occupied, pop_deck, push_discard, set_slot,
-    slot_card,
+    add_log, clear_slot, discard_top, is_slot_occupied, push_discard, set_slot, slot_card, take_discard_top,
 };
-use crate::turn::{check_auto_kaboo, reveal_round};
+use crate::turn::check_auto_kaboo;
 use crate::types::{Action, CardRef, Ctx, EngineErrorCode, GameState, LogEntry, LogKind, Phase, TapState};
 
 /// Tapping is live whenever the table has a discard to match and the round is
@@ -25,28 +24,19 @@ pub fn can_tap_for(state: &GameState, player_id: &str) -> bool {
     can_tap_now(state) && (state.rules.tap_own_discard || state.discard_by.as_deref() != Some(player_id))
 }
 
-/// Give the tapper a penalty card from the top of the draw pile.
-///
-/// Penalty cards ALWAYS land in the hand, even when they turn out to be the
-/// last card of the pile — in which case the round ends immediately with no
-/// swap offered to anyone.
+/// HOUSE RULE: a wrong tap costs the tapper the top card of the discard pile,
+/// which is added to their hand. The draw pile is never touched, so a wrong tap
+/// cannot end the round.
 fn apply_penalty_card(state: &mut GameState, player_id: &str, ctx: &mut Ctx, events: &mut Vec<EngineEvent>) {
     let round = state.round;
-    if let Some(penalty) = pop_deck(state) {
-        append_slot(state, player_id, penalty);
+    if take_discard_top(state, player_id).is_some() {
         add_log(state, LogEntry::new(round, LogKind::TapWrong).actor(player_id).text("penalty"));
-    }
-    if draw_pile_empty(state) {
-        add_log(state, LogEntry::new(round, LogKind::DeckOut).actor(player_id).text("penalty"));
-        emit(events, EngineEvent { reason: Some("penalty".into()), ..ev(EventType::DeckOut) });
-        reveal_round(state, ctx, events);
-        return;
     }
     check_auto_kaboo(state, ctx, events);
 }
 
 /// A tap that did not produce a matching card. The named card simply goes
-/// back — nothing was moved yet — and the tapper eats a penalty card.
+/// back — nothing was moved yet — and the tapper takes the top discard.
 ///
 /// This is a successful ACTION: it resolves, it does not reject. Returning an
 /// error would tell the tapper whether the card matched, which is information

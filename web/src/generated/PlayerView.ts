@@ -7,6 +7,6 @@ export type PlayerView = { id: string, name: string, seat: number, connected: bo
  */
 handCount: number, 
 /**
- * Cumulative score across rounds. Public; the round's live total is NOT.
+ * Rounds won so far in this room. Public; the round's live total is NOT.
  */
 score: number, ready: boolean, calledKaboo: boolean, counterKaboo: boolean, finalTurnDone: boolean, isTurn: boolean, };

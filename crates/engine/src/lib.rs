@@ -20,7 +20,7 @@ pub mod types;
 pub use events::{EngineEvent, EventType};
 pub use project::{Projection, legal_actions, peekable_slots, project};
 pub use reduce::{ApplyResult, apply_action, next_deadline, start_game, tick};
-pub use state::{MAX_PLAYERS, MIN_PLAYERS, PEEK_SLOTS, create_game};
+pub use state::{MAX_PLAYERS, MIN_PLAYERS, PEEK_COUNT, create_game};
 pub use types::*;
 
 #[cfg(feature = "testkit")]

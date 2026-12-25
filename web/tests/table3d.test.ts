@@ -33,6 +33,7 @@ function view(players: PlayerView[], extra: Partial<LayoutView> = {}): LayoutVie
     players,
     drawn: null,
     heldCard: null,
+    tap: null,
     turnPlayerId: 'p1',
     drawPileCount: 40,
     discardCount: 1,
@@ -56,9 +57,18 @@ describe('layoutTable', () => {
     expect(l.places.get('slot:p2:2')!.pitch).toBe(FACE_UP);
   });
 
-  it('keeps an emptied slot as an empty spot, not a card', () => {
+  it('closes the gap when a card leaves a hand, and centres what is left', () => {
     const l = layoutTable(view([player('p1', 4, { empty: [1] }), player('p2')]));
+    const [a, c, d] = [0, 2, 3].map((i) => l.places.get(`slot:p1:${i}`)!);
     expect(l.places.has('slot:p1:1')).toBe(false);
+    expect(l.empties.size).toBe(0);
+    expect(c!.x - a!.x).toBeCloseTo(d!.x - c!.x);
+    expect(a!.x + d!.x).toBeCloseTo(0);
+  });
+
+  it('keeps the spot open while the tapper may still put a card in it', () => {
+    const tap = { playerId: 'p2', deadline: 0, awaitingPlacement: true, source: { playerId: 'p1', slot: 1 } };
+    const l = layoutTable(view([player('p1', 4, { empty: [1] }), player('p2')], { tap }));
     expect(l.empties.has('slot:p1:1')).toBe(true);
   });
 
@@ -76,9 +86,9 @@ describe('layoutTable', () => {
   });
 
   it('holds your drawn card in your hand, and another player\'s at their seat', () => {
-    const mine = layoutTable(view([player('p1'), player('p2')], { drawn: { from: 'deck', by: 'p1', isYours: true, card: card(3) } }));
+    const mine = layoutTable(view([player('p1'), player('p2')], { drawn: { by: 'p1', isYours: true, card: card(3) } }));
     expect(mine.places.get('drawn')!.held).toBe(true);
-    const theirs = layoutTable(view([player('p1'), player('p2')], { drawn: { from: 'deck', by: 'p2', isYours: false, card: null } }));
+    const theirs = layoutTable(view([player('p1'), player('p2')], { drawn: { by: 'p2', isYours: false, card: null } }));
     const at = theirs.places.get('drawn')!;
     expect(at.held).toBeUndefined();
     expect(at.z).toBeLessThan(0);

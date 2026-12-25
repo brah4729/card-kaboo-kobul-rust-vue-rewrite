@@ -7,6 +7,7 @@
 import { computed } from 'vue';
 import type { RoomView } from '@/generated/RoomView';
 import { MAX_PLAYERS, MIN_PLAYERS } from '@/lib/protocol';
+import ThemeToggle from './ThemeToggle.vue';
 
 type Lobby = Extract<RoomView, { status: 'lobby' }>;
 
@@ -50,5 +51,6 @@ const note = computed(() => {
     <p v-if="refused" class="kb-error" role="alert">That did not work.</p>
 
     <button type="button" class="kb-btn kb-btn--small" @click="emit('leave')">Leave</button>
+    <ThemeToggle />
   </main>
 </template>

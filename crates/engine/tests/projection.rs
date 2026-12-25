@@ -110,12 +110,15 @@ fn shows_a_deck_draw_to_its_drawer_and_nobody_else() {
 }
 
 #[test]
-fn shows_a_card_taken_from_the_discard_to_everyone() {
+fn hides_a_card_once_it_is_taken_from_the_discard_into_a_hand() {
     let mut t = playing(2);
     arrange(&mut t, ArrangeSpec::default().discard(&[cid(Seven, D), cid(Nine, C)]));
     t.ok(take("p2"));
-    assert!(sees(&t.view("p2"), cid(Nine, C)));
-    assert!(sees(&t.view("p1"), cid(Nine, C)));
+    // Everyone saw it go. Remembering which card it was is up to them.
+    for p in ["p1", "p2"] {
+        assert!(!sees(&t.view(p), cid(Nine, C)));
+        assert_eq!(t.view(p).players[1].hand_count, 5);
+    }
     expect_no_leak(&t.state, "after taking the discard");
 }
 
@@ -147,7 +150,7 @@ fn hides_the_declined_last_card_until_the_reveal() {
 }
 
 #[test]
-fn hides_a_penalty_card_from_the_tapper() {
+fn hides_a_penalty_card_once_it_is_in_the_tappers_hand() {
     let mut t = playing(2);
     arrange(
         &mut t,
@@ -156,11 +159,13 @@ fn hides_a_penalty_card_from_the_tapper() {
             .deck(&[cid(K, C), cid(Q, C)])
             .discard(&[cid(Seven, C)]),
     );
-    let penalty = t.state.deck[0];
+    let penalty = cid(Seven, C);
     let seq = t.state.discard_seq;
     t.ok(tap("p1", seq));
     t.ok(tap_choose("p1", r("p1", 0)));
+    assert_eq!(t.view("p1").players[0].hand_count, 5);
     assert!(!sees(&t.view("p1"), penalty));
+    assert!(!sees(&t.view("p2"), penalty));
     expect_no_leak(&t.state, "after a wrong tap");
 }
 
@@ -239,18 +244,21 @@ fn reports_a_peek_as_a_private_event_never_as_stored_state() {
 fn never_advertises_a_peek_at_a_slot_the_rules_do_not_allow() {
     let mut t = Table::players(2);
     let view = t.view("p1");
-    assert_eq!(view.peekable_slots, vec![2, 3]);
+    assert_eq!(view.peekable_slots, vec![0, 1, 2, 3]);
+    assert_eq!(view.peeks_left, 2);
     assert!(view.legal_actions.contains(&ActionType::Peek));
 
-    t.ok(peek("p1", 2));
-    assert_eq!(t.view("p1").peekable_slots, vec![3]);
+    t.ok(peek("p1", 0));
+    assert_eq!(t.view("p1").peekable_slots, vec![1, 2, 3]);
+    assert_eq!(t.view("p1").peeks_left, 1);
 
     t.ok(peek("p1", 3));
     let view = t.view("p1");
     assert!(view.peekable_slots.is_empty());
+    assert_eq!(view.peeks_left, 0);
     assert!(!view.legal_actions.contains(&ActionType::Peek));
     assert!(view.legal_actions.contains(&ActionType::Ready));
-    t.fail(peek("p1", 0));
+    t.fail(peek("p1", 1));
 }
 
 #[test]
@@ -287,6 +295,22 @@ fn publishes_discard_seq_because_a_tap_cannot_be_built_without_it() {
     t.ok(tap("p1", view.discard_seq));
     t.ok(tap_choose("p1", r("p1", 0)));
     assert!(t.view("p1").discard_seq > before);
+}
+
+#[test]
+fn shows_each_player_which_of_their_own_cards_they_may_swap() {
+    let mut t = playing(2); // both looked at slots 2 and 3
+    assert_eq!(t.view("p2").swappable_slots, vec![0, 1]);
+    arrange(&mut t, ArrangeSpec::default().deck(&[cid(Three, C), cid(K, C), cid(Four, C)]));
+    t.ok(draw("p2"));
+    t.ok(discard("p2"));
+    assert_eq!(t.view("p2").swappable_slots, vec![0, 1, 2, 3]);
+    assert_eq!(t.view("p1").swappable_slots, vec![0, 1]);
+
+    t.ok(draw("p1"));
+    t.ok(discard("p1"));
+    t.ok(king_peek("p1", r("p1", 2), r("p2", 0)));
+    assert!(!t.view("p1").effect.unwrap().can_swap);
 }
 
 // --- legal_actions is honest -------------------------------------------------------

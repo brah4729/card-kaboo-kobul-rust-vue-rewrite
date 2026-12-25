@@ -24,10 +24,19 @@ export type Projection = { roomCode: string, version: number, phase: Phase, roun
 discardSeq: number, setAside: PublicCard | null, drawn: DrawnView | null, heldCard: HeldView | null, tap: TapView | null, effect: EffectView | null, kabooCallerId: string | null, finalTurnsRemaining: Array<string>, deadlines: Deadlines, 
 /**
  * The slots this viewer may still look at. Empty outside `Peek`, and empty
- * once they have looked at both — so the UI can highlight exactly the
- * cards that are legal to tap, instead of re-deriving "the bottom two".
+ * once their looks are spent — so the UI can highlight exactly the cards
+ * that are legal to look at, instead of re-deriving the rule.
  */
-peekableSlots: Array<number>, canTap: boolean, legalActions: Array<ActionType>, log: Array<LogEntry>, roundResult: RoundResult | null, gameResult: GameResult | null, rules: RuleConfig, 
+peekableSlots: Array<number>, 
+/**
+ * How many opening looks this viewer still has. 0 outside `Peek`.
+ */
+peeksLeft: number, 
+/**
+ * This viewer's own cards that they may swap. Leaves out the ones they
+ * looked at in the opening peek until their first turn is over.
+ */
+swappableSlots: Array<number>, canTap: boolean, legalActions: Array<ActionType>, log: Array<LogEntry>, roundResult: RoundResult | null, gameResult: GameResult | null, rules: RuleConfig, 
 /**
  * True once every hand is face-up.
  */

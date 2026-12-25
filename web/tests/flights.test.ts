@@ -51,7 +51,7 @@ describe('planFlights', () => {
     const mine = view({
       drawPileCount: 39,
       phase: 'drawn',
-      drawn: { from: 'deck', by: 'p1', card: KING },
+      drawn: { by: 'p1', card: KING },
     });
     expect(planFlights(before, mine)).toEqual([
       { from: { zone: 'draw' }, to: { zone: 'drawn' }, startFace: null, endFace: KING },
@@ -60,23 +60,24 @@ describe('planFlights', () => {
     const theirs = view({
       drawPileCount: 39,
       phase: 'drawn',
-      drawn: { from: 'deck', by: 'p2', card: null },
+      drawn: { by: 'p2', card: null },
     });
     expect(planFlights(before, theirs)).toEqual([
       { from: { zone: 'draw' }, to: { zone: 'drawn' }, startFace: null, endFace: null },
     ]);
   });
 
-  it('flies a card taken from the discard pile, which was face-up all along', () => {
-    const before = view();
+  it('flies a card taken from the discard pile into the new slot, turning face-down', () => {
     const after = view({
       discardCount: 2,
       discardTop: KING,
-      phase: 'drawn',
-      drawn: { from: 'discard', by: 'p1', card: SEVEN },
+      players: [
+        { id: 'p1', hand: hand(0, 0, 0, 0, 0) },
+        { id: 'p2', hand: hand(0, 0, 0, 0) },
+      ],
     });
-    expect(planFlights(before, after)).toEqual([
-      { from: { zone: 'discard' }, to: { zone: 'drawn' }, startFace: SEVEN, endFace: SEVEN },
+    expect(planFlights(view(), after)).toEqual([
+      { from: { zone: 'discard' }, to: slot('p1', 4), startFace: SEVEN, endFace: null },
     ]);
   });
 
@@ -92,7 +93,7 @@ describe('planFlights', () => {
     const before = view({
       phase: 'drawn',
       drawPileCount: 39,
-      drawn: { from: 'deck', by: 'p1', card: KING },
+      drawn: { by: 'p1', card: KING },
     });
     const after = view({
       drawPileCount: 39,
@@ -113,7 +114,7 @@ describe('planFlights', () => {
     const before = view({
       phase: 'drawn',
       drawPileCount: 39,
-      drawn: { from: 'deck', by: 'p2', card: null },
+      drawn: { by: 'p2', card: null },
     });
     const after = view({ drawPileCount: 39, discardCount: 4, discardTop: KING });
     expect(planFlights(before, after)).toEqual([
@@ -166,24 +167,11 @@ describe('planFlights', () => {
     ]);
   });
 
-  it('shows a penalty card as the draw pile dealing into a hand', () => {
-    const after = view({
-      drawPileCount: 39,
-      players: [
-        { id: 'p1', hand: hand(0, 0, 0, 0, 0) },
-        { id: 'p2', hand: hand(0, 0, 0, 0) },
-      ],
-    });
-    expect(planFlights(view(), after)).toEqual([
-      { from: { zone: 'draw' }, to: slot('p1', 4), startFace: null, endFace: null },
-    ]);
-  });
-
   it('stays quiet on a new round, the opening peek and the reveal', () => {
     const drew = view({
       drawPileCount: 39,
       phase: 'drawn',
-      drawn: { from: 'deck', by: 'p1', card: KING },
+      drawn: { by: 'p1', card: KING },
     });
     expect(planFlights(view({ round: 1 }), { ...drew, round: 2 })).toEqual([]);
     expect(planFlights(view({ phase: 'peek' }), drew)).toEqual([]);

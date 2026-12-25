@@ -1,5 +1,6 @@
 import type { Projection } from '@/generated/Projection';
 import { placeKey } from '@/lib/flights';
+import { openSlot, shownSlots } from '@/lib/slots';
 
 /**
  * ============================================================================
@@ -54,7 +55,7 @@ export interface Seat {
 export interface TableLayout {
   /** Keyed by `placeKey`: `slot:<player>:<n>`, `draw`, `discard`, `drawn`. */
   places: Map<string, Pose>;
-  /** Slots that exist but hold no card, so the gap stays visible. */
+  /** The spot a tapper may still put a card in. Any other gap closes up. */
   empties: Map<string, Pose>;
   seats: Seat[];
   drawHeight: number;
@@ -65,7 +66,7 @@ export interface TableLayout {
 
 export type LayoutView = Pick<
   Projection,
-  'youId' | 'players' | 'drawn' | 'heldCard' | 'turnPlayerId' | 'drawPileCount' | 'discardCount' | 'discardTop'
+  'youId' | 'players' | 'drawn' | 'heldCard' | 'tap' | 'turnPlayerId' | 'drawPileCount' | 'discardCount' | 'discardTop'
 >;
 
 export const DRAW_X = -0.6;
@@ -99,7 +100,8 @@ export function layoutTable(view: LayoutView): TableLayout {
 
   const opponents = view.players.filter((p) => p.id !== view.youId);
   const you = view.players.find((p) => p.id === view.youId);
-  const widest = Math.max(4, ...view.players.map((p) => p.hand.length));
+  const shown = new Map(view.players.map((p) => [p.id, shownSlots(p.hand, openSlot(view.tap, p.id))]));
+  const widest = Math.max(4, ...[...shown.values()].map((slots) => slots.length));
 
   // The radius has to give neighbouring rows room: the chord between two seats
   // is 2R·sin(Δ/2), and it must clear the widest row plus a margin.
@@ -118,9 +120,9 @@ export function layoutTable(view: LayoutView): TableLayout {
     const tx = isYou ? 1 : Math.cos(theta);
     const tz = isYou ? 0 : Math.sin(theta);
     const yaw = isYou ? 0 : -theta;
-    const n = player.hand.length;
-    for (const slot of player.hand) {
-      const offset = (slot.index - (n - 1) / 2) * STEP;
+    const slots = shown.get(player.id) ?? [];
+    for (const [i, slot] of slots.entries()) {
+      const offset = (i - (slots.length - 1) / 2) * STEP;
       const pose: Pose = { x: cx + tx * offset, y: CARD_T / 2, z: cz + tz * offset, yaw, pitch: FACE_DOWN };
       const key = placeKey({ zone: 'slot', playerId: player.id, slot: slot.index });
       if (slot.occupied) {

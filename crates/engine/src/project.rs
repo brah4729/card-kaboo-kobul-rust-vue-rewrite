@@ -16,11 +16,10 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::cards::{occupied_count, public_card};
-use crate::state::{PEEK_SLOTS, get_player};
+use crate::state::{PEEK_COUNT, get_player, is_swap_locked};
 use crate::tap::can_tap_for;
 use crate::types::{
-    ActionType, DrawSource, GameResult, GameState, LogEntry, Millis, Phase, PlayerId, PublicCard, Rank, RoundResult,
-    RuleConfig,
+    ActionType, GameResult, GameState, LogEntry, Millis, Phase, PlayerId, PublicCard, Rank, RoundResult, RuleConfig,
 };
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -46,7 +45,7 @@ pub struct PlayerView {
     pub hand: Vec<SlotView>,
     /// How many cards they hold. Public — you can count cards on a table.
     pub hand_count: usize,
-    /// Cumulative score across rounds. Public; the round's live total is NOT.
+    /// Rounds won so far in this room. Public; the round's live total is NOT.
     pub score: i32,
     pub ready: bool,
     pub called_kaboo: bool,
@@ -59,7 +58,6 @@ pub struct PlayerView {
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct DrawnView {
-    pub from: DrawSource,
     pub by: PlayerId,
     pub is_yours: bool,
     pub card: Option<PublicCard>,
@@ -99,6 +97,9 @@ pub struct EffectView {
     pub by: PlayerId,
     pub rank: Rank,
     pub awaiting_king_decision: bool,
+    /// False when the King looked at a card its player may not swap yet, so
+    /// the only answer left is to leave them.
+    pub can_swap: bool,
     pub a: Option<SlotRef>,
     pub b: Option<SlotRef>,
 }
@@ -149,9 +150,14 @@ pub struct Projection {
     pub final_turns_remaining: Vec<PlayerId>,
     pub deadlines: Deadlines,
     /// The slots this viewer may still look at. Empty outside `Peek`, and empty
-    /// once they have looked at both — so the UI can highlight exactly the
-    /// cards that are legal to tap, instead of re-deriving "the bottom two".
+    /// once their looks are spent — so the UI can highlight exactly the cards
+    /// that are legal to look at, instead of re-deriving the rule.
     pub peekable_slots: Vec<usize>,
+    /// How many opening looks this viewer still has. 0 outside `Peek`.
+    pub peeks_left: usize,
+    /// This viewer's own cards that they may swap. Leaves out the ones they
+    /// looked at in the opening peek until their first turn is over.
+    pub swappable_slots: Vec<usize>,
     pub can_tap: bool,
     pub legal_actions: Vec<ActionType>,
     pub log: Vec<LogEntry>,
@@ -169,25 +175,33 @@ fn slot_ref(r: &crate::types::CardRef) -> SlotRef {
     SlotRef { player_id: r.player_id.clone(), slot: r.slot }
 }
 
-/// Which slots this viewer may still peek at, mirroring the PEEK handler exactly.
+/// How many of their own cards this viewer may still look at.
+pub fn peeks_left(state: &GameState, viewer_id: &str) -> usize {
+    match get_player(state, viewer_id) {
+        Some(me) if state.phase == Phase::Peek && !me.ready => {
+            PEEK_COUNT.saturating_sub(me.peeked.iter().filter(|seen| **seen).count())
+        }
+        _ => 0,
+    }
+}
+
+/// Which slots this viewer may still peek at. The PEEK handler accepts exactly these.
 ///
-/// The brief's "you may look at your bottom two cards once" is a slot
-/// constraint, not just a phase constraint, so the client cannot infer it from
-/// `phase` alone.
+/// Any of their own cards, each once, until their looks are spent.
 pub fn peekable_slots(state: &GameState, viewer_id: &str) -> Vec<usize> {
-    if state.phase != Phase::Peek {
+    if peeks_left(state, viewer_id) == 0 {
         return Vec::new();
     }
     let Some(me) = get_player(state, viewer_id) else { return Vec::new() };
-    if me.ready {
-        return Vec::new();
-    }
-    PEEK_SLOTS
-        .into_iter()
-        .filter(|&slot| {
-            !me.peeked.get(slot).copied().unwrap_or(false) && me.hand.get(slot).copied().flatten().is_some()
-        })
+    (0..me.hand.len())
+        .filter(|&slot| !me.peeked.get(slot).copied().unwrap_or(false) && me.hand[slot].is_some())
         .collect()
+}
+
+/// This viewer's own cards that a swap of theirs may move.
+pub fn swappable_slots(state: &GameState, viewer_id: &str) -> Vec<usize> {
+    let Some(me) = get_player(state, viewer_id) else { return Vec::new() };
+    (0..me.hand.len()).filter(|slot| me.hand[*slot].is_some() && !me.first_turn_locks.contains(slot)).collect()
 }
 
 /// Which actions this viewer may legally send right now.
@@ -334,12 +348,10 @@ pub fn project(state: &GameState, viewer_id: &str) -> Projection {
         discard_seq: state.discard_seq,
         set_aside: if revealed { state.set_aside.map(public_card) } else { None },
         drawn: state.drawn.as_ref().map(|d| DrawnView {
-            from: d.from,
             by: d.by.clone(),
             is_yours: d.by == viewer_id,
-            // A card drawn from the deck is the drawer's private look; a card
-            // taken from the discard was already face-up for everyone.
-            card: if d.by == viewer_id || d.from == DrawSource::Discard { Some(public_card(d.card_id)) } else { None },
+            // The drawer's private look.
+            card: (d.by == viewer_id).then(|| public_card(d.card_id)),
         }),
         held_card: state.held_card_id.map(|id| HeldView {
             is_yours: turn_player_is_viewer,
@@ -355,6 +367,7 @@ pub fn project(state: &GameState, viewer_id: &str) -> Projection {
             by: e.by.clone(),
             rank: e.rank,
             awaiting_king_decision: e.awaiting_king_decision,
+            can_swap: ![&e.a, &e.b].into_iter().flatten().any(|r| is_swap_locked(state, &e.by, r)),
             a: e.a.as_ref().map(slot_ref),
             b: e.b.as_ref().map(slot_ref),
         }),
@@ -367,6 +380,8 @@ pub fn project(state: &GameState, viewer_id: &str) -> Projection {
             final_swap: state.final_swap_deadline,
         },
         peekable_slots: peekable_slots(state, viewer_id),
+        peeks_left: peeks_left(state, viewer_id),
+        swappable_slots: swappable_slots(state, viewer_id),
         can_tap: can_tap_for(state, viewer_id),
         legal_actions: legal_actions(state, viewer_id),
         log: state.log[log_from..].to_vec(),

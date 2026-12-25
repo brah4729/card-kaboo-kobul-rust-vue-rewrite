@@ -251,7 +251,7 @@ impl Table {
         self.state.players[self.state.turn_seat].id.clone()
     }
 
-    /// Every player peeks their bottom two and declares ready.
+    /// Every player looks at two of their cards and declares ready.
     pub fn finish_peek(&mut self) {
         for id in self.ids.clone() {
             if self.state.phase != Phase::Peek {
@@ -377,6 +377,7 @@ pub fn arrange(table: &mut Table, spec: ArrangeSpec) {
             p.hand = hand.clone();
             p.generation = (0..p.hand.len()).map(|i| p.generation.get(i).copied().unwrap_or(0) + 1).collect();
             p.peeked = vec![false; p.hand.len()];
+            p.first_turn_locks.clear();
         } else {
             // Give up any card the spec placed elsewhere.
             for slot in &mut p.hand {
@@ -501,10 +502,9 @@ pub fn hidden_card_ids(state: &GameState, viewer_id: &str) -> BTreeSet<u64> {
     {
         hidden.insert(u64::from(id));
     }
-    // A card drawn from the DRAW pile, to everyone but the drawer.
+    // A drawn card, to everyone but the drawer.
     if let Some(d) = &state.drawn
         && d.by != viewer_id
-        && d.from == DrawSource::Deck
     {
         hidden.insert(u64::from(d.card_id));
     }
@@ -711,7 +711,7 @@ pub fn choose_move(view: &Projection, player_id: &str) -> Option<Action> {
     // --- peek -------------------------------------------------------------
     if view.phase == Phase::Peek {
         // `peekable_slots` is the whole reason this is possible: the UI cannot
-        // derive "the bottom two, once each" from `phase`, and must not try.
+        // derive "any two, once each" from `phase`, and must not try.
         if legal(ActionType::Peek)
             && let Some(slot) = view.peekable_slots.first()
         {
@@ -747,7 +747,7 @@ pub fn choose_move(view: &Projection, player_id: &str) -> Option<Action> {
         {
             return Some(Action::FinalSwap { player_id: me, slot: *own });
         }
-        return Some(Action::FinalDecline { player_id: me });
+        return legal(ActionType::FinalDecline).then_some(Action::FinalDecline { player_id: me });
     }
 
     // --- effects ----------------------------------------------------------
@@ -766,7 +766,7 @@ pub fn choose_move(view: &Projection, player_id: &str) -> Option<Action> {
                 target_player_id,
                 slot,
             }),
-            Rank::J => match (mine.first(), first_other_slot()) {
+            Rank::J => match (view.swappable_slots.first(), first_other_slot()) {
                 (Some(own), Some((other, slot))) => Some(Action::EffectBlindSwap {
                     player_id: me.clone(),
                     a: CardRef { player_id: me.clone(), slot: *own },
@@ -774,7 +774,7 @@ pub fn choose_move(view: &Projection, player_id: &str) -> Option<Action> {
                 }),
                 _ => None,
             },
-            Rank::Q => match (mine.first(), first_other_slot()) {
+            Rank::Q => match (view.swappable_slots.first(), first_other_slot()) {
                 (Some(own), Some((other, slot))) => Some(Action::EffectQueenSwap {
                     player_id: me.clone(),
                     slot: *own,
@@ -804,11 +804,12 @@ pub fn choose_move(view: &Projection, player_id: &str) -> Option<Action> {
 
     if view.turn_player_id.as_deref() == Some(player_id) {
         if legal(ActionType::Draw) {
-            let from = if view.discard_top.is_some() { DrawSource::Discard } else { DrawSource::Deck };
+            // Mostly the pile, sometimes the discard, so a game plays both ways.
+            let from = if view.discard_count % 4 == 3 { DrawSource::Discard } else { DrawSource::Deck };
             return Some(Action::Draw { player_id: me, from });
         }
         if legal(ActionType::Swap)
-            && let Some(slot) = mine.first()
+            && let Some(slot) = view.swappable_slots.first()
         {
             return Some(Action::Swap { player_id: me, slot: *slot });
         }

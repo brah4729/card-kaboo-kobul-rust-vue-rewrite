@@ -9,6 +9,7 @@ import type { ActionType } from '@/generated/ActionType';
 import type { DrawSource } from '@/generated/DrawSource';
 import type { Projection } from '@/generated/Projection';
 import type { Intent } from '@/lib/intent';
+import { peekHint, swapHint } from '@/lib/status';
 
 const props = defineProps<{
   view: Projection;
@@ -42,6 +43,10 @@ const can = (action: ActionType) => props.view.legalActions.includes(action);
 const isYourTurn = computed(() => props.view.turnPlayerId === props.view.youId);
 const closeFirst = computed(() => props.mustAcknowledge);
 const ownTap = computed(() => (props.view.tap?.playerId === props.view.youId ? props.view.tap : null));
+const peekPrompt = computed(() => {
+  if (props.mustAcknowledge) return 'Close what you saw first — tap Remember it above.';
+  return can('READY') ? `${peekHint(props.view)}.` : 'Ready. Waiting for the others.';
+});
 const effect = computed(() => (props.view.phase === 'effect' ? props.view.effect : null));
 const takeLabel = computed(() => {
   const top = props.view.discardTop;
@@ -75,7 +80,7 @@ const LABELS: Record<string, string> = {
     <!-- the opening peek: say why Ready is inert, rather than fading it out -->
     <template v-else-if="view.phase === 'peek'">
       <p class="kb-actions__hint">
-        {{ mustAcknowledge ? 'Close what you saw first — tap Remember it above.' : 'Tap cards 3 and 4 to look — once each.' }}
+        {{ peekPrompt }}
       </p>
       <button v-if="can('READY')" type="button" class="kb-btn kb-btn--primary" :disabled="mustAcknowledge" @click="emit('ready')">
         Ready
@@ -114,8 +119,12 @@ const LABELS: Record<string, string> = {
            engine refuses a skip now, and so do we. Exempt from closeFirst — the
            two cards are what the decision is about. -->
       <template v-else-if="effect.awaitingKingDecision">
-        <p class="kb-actions__hint">Swap those two cards?</p>
-        <button type="button" class="kb-btn kb-btn--primary" @click="emit('kingDecide', true)">Swap them</button>
+        <p class="kb-actions__hint">
+          {{ effect.canSwap ? 'Swap those two cards?' : 'First turn: you cannot swap a card you looked at.' }}
+        </p>
+        <button v-if="effect.canSwap" type="button" class="kb-btn kb-btn--primary" @click="emit('kingDecide', true)">
+          Swap them
+        </button>
         <button type="button" class="kb-btn" @click="emit('kingDecide', false)">Leave them</button>
       </template>
       <template v-else>
@@ -178,7 +187,7 @@ const LABELS: Record<string, string> = {
 
     <!-- choosing which card to swap the drawn one into -->
     <template v-else-if="intent === 'swap'">
-      <p class="kb-actions__hint">Tap one of your cards to replace it with the one you drew.</p>
+      <p class="kb-actions__hint">{{ swapHint(view) }}</p>
       <button type="button" class="kb-btn" @click="emit('intent', 'none')">Cancel</button>
     </template>
 
@@ -189,10 +198,11 @@ const LABELS: Record<string, string> = {
       <button
         type="button"
         class="kb-btn"
+        title="Adds the card to your hand and ends your turn."
         :disabled="closeFirst || view.discardTop === null"
         @click="emit('draw', 'discard')"
       >
-        Take the {{ takeLabel }}
+        Add the {{ takeLabel }}
       </button>
       <button type="button" class="kb-btn kb-btn--kaboo" :disabled="closeFirst || !can('CALL_KABOO')" @click="emit('kaboo')">
         KABOO
@@ -208,7 +218,7 @@ const LABELS: Record<string, string> = {
       <button
         type="button"
         class="kb-btn kb-btn--primary"
-        :disabled="closeFirst || !can('SWAP')"
+        :disabled="closeFirst || !can('SWAP') || view.swappableSlots.length === 0"
         @click="emit('intent', 'swap')"
       >
         Swap

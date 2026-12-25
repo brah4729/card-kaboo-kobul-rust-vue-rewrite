@@ -1,9 +1,11 @@
 <script setup lang="ts">
 /**
- * Cumulative scores only. A player's own live total is never shown, and the
- * projection never computes one — so there is nothing here to leak.
+ * Two values per player: what their cards came to THIS round, and how many
+ * rounds they have won in this room. The first is only known at the reveal: a
+ * live total is never shown, and the projection never carries one.
  */
 import type { Projection } from '@/generated/Projection';
+import { roundPoints, winsLabel } from '@/lib/scores';
 
 defineProps<{ view: Projection }>();
 </script>
@@ -21,9 +23,10 @@ defineProps<{ view: Projection }>();
           {{ p.name }}
           <span v-if="p.id === view.youId" class="kb-chip kb-chip--soft">you</span>
           <span v-if="p.calledKaboo" class="kb-chip kb-chip--dark">kaboo</span>
+          <span v-if="view.roundResult?.winnerId === p.id" class="kb-chip">won</span>
         </span>
-        <span class="kb-scores__cards" :aria-label="`${p.handCount} cards`">{{ p.handCount }}</span>
-        <span class="kb-scores__total">{{ p.score }}</span>
+        <span v-if="roundPoints(view, p.id) !== null" class="kb-scores__round">{{ roundPoints(view, p.id) }} pts</span>
+        <span class="kb-scores__wins">{{ winsLabel(p.score) }}</span>
       </li>
     </ol>
     <p class="kb-panel__note">Round {{ view.round }} of {{ view.rounds }} · draw pile {{ view.drawPileCount }}</p>

@@ -36,11 +36,9 @@ pub fn revealed_hands(state: &GameState) -> BTreeMap<String, Vec<Option<PublicCa
 
 /// Put any card that is "in front of" a player back into the accounting.
 ///
-/// A round can end while somebody is mid-decision. The reachable case is the
-/// house rule's own edge: a wrong tap draws the LAST card of the draw pile as a
-/// penalty, which ends the round immediately — while the turn player is still
-/// holding a card they just drew. That card is physically in their hand, so it
-/// goes into their hand. Clearing the field would delete the card from the game.
+/// If a round ends while the turn player is still holding a card they drew, that
+/// card is physically in their hand, so it goes into their hand. Clearing the
+/// field would delete the card from the game.
 ///
 /// A deck-out card still under consideration when the round ended is treated
 /// as declined: set aside, and not scored.
@@ -110,6 +108,9 @@ pub fn advance_turn(state: &mut GameState, ctx: &mut Ctx, events: &mut Vec<Engin
         .unwrap_or_else(|| panic!("kaboo: no player at seat {}", state.turn_seat))
         .id
         .clone();
+
+    // Their first turn (or any later one) is over: every card is swappable now.
+    state.players[state.turn_seat].first_turn_locks.clear();
 
     if state.kaboo_caller_id.is_some() {
         mark_final_turn_done(state, &current);

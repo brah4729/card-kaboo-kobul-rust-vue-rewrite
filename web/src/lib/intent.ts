@@ -55,11 +55,14 @@ export function selectableFor(view: Projection, intent: Intent): Map<string, num
   const you = view.youId;
 
   switch (intent) {
+    // Which of your cards may move is the server's answer, never worked out here.
     case 'swap':
+    case 'queenOwn':
+      map.set(you, view.swappableSlots);
+      break;
     case 'finalSwap':
     case 'tapPlace':
     case 'effectOwn':
-    case 'queenOwn':
       map.set(you, occupied(you));
       break;
     case 'effectOther':
@@ -71,9 +74,11 @@ export function selectableFor(view: Projection, intent: Intent): Map<string, num
     case 'queenTarget':
       for (const p of view.players) if (p.id !== you) map.set(p.id, occupied(p.id));
       break;
-    case 'tapChoose':
     case 'blindFirst':
     case 'blindSecond':
+      for (const p of view.players) map.set(p.id, p.id === you ? view.swappableSlots : occupied(p.id));
+      break;
+    case 'tapChoose':
     case 'kingFirst':
     case 'kingSecond':
       for (const p of view.players) map.set(p.id, occupied(p.id));

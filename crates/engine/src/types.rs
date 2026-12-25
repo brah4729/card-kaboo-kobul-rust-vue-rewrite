@@ -136,13 +136,18 @@ pub struct PlayerState {
     /// `gen[i]` increments every time hand slot `i` changes contents, for UI animation.
     #[serde(rename = "gen")]
     pub generation: Vec<u32>,
-    /// Cumulative score across rounds. Public.
+    /// Rounds won so far in this room. Public.
     pub score: i32,
     pub connected: bool,
     /// Peek phase complete for this player.
     pub ready: bool,
     /// Per-slot: has this player used their one peek on this slot?
     pub peeked: Vec<bool>,
+    /// Slots still holding a card this player looked at in the opening peek.
+    /// They may not swap those until their first turn is over.
+    /// `serde(default)` so a room stored before this field existed still loads.
+    #[serde(default)]
+    pub first_turn_locks: Vec<usize>,
     /// This player called KABOO (original caller, not a counter).
     pub called_kaboo: bool,
     pub counter_kaboo: bool,
@@ -185,7 +190,7 @@ pub struct RoundResult {
     pub winner_id: PlayerId,
     /// Players who called (or counter-called) KABOO and did not win.
     pub penalty_ids: Vec<PlayerId>,
-    /// Points added to each player's cumulative score this round.
+    /// Points added to each player's score this round: 1 to the winner, 0 to the rest.
     pub awarded: BTreeMap<PlayerId, i32>,
 }
 
@@ -293,14 +298,6 @@ pub enum EndCondition {
     ScoreThreshold,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export)]
-pub enum KabooPenaltyMode {
-    Added,
-    Flat,
-}
-
 /// Every rule flag. Defaults and their reasons live in `rules.rs` and AGENTS.md §6.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -316,7 +313,7 @@ pub struct RuleConfig {
     pub red_kings_match_rank: bool,
     /// A claimed tap goes stale once the discard top changes. Default ON.
     pub tap_closes_on_discard_change: bool,
-    /// Does abandoning a claimed tap draw a penalty card? Default ON.
+    /// Does abandoning a claimed tap cost a penalty card? Default ON.
     pub tap_timeout_is_wrong_tap: bool,
     /// May the player who put the top card on the discard tap it? Default OFF:
     /// a tap answers someone ELSE's discard. `serde(default)` so a room stored
@@ -326,9 +323,8 @@ pub struct RuleConfig {
     pub tie_break: TieBreak,
     pub end_condition: EndCondition,
     pub rounds: u32,
+    /// Round wins that end the game under `ScoreThreshold`.
     pub score_limit: i32,
-    pub kaboo_penalty_mode: KabooPenaltyMode,
-    pub kaboo_penalty_points: i32,
     /// Hard guard so a round can never run forever. See AGENTS.md §6.
     pub turn_limit: u32,
     /// How long a player may hold up the table before the engine plays a safe
@@ -358,11 +354,12 @@ pub enum DrawSource {
     Discard,
 }
 
+/// A card drawn from the draw pile and not yet swapped in or discarded. A card
+/// taken from the discard never passes through here: it goes straight to a hand.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Drawn {
     pub card_id: CardId,
-    pub from: DrawSource,
     pub by: PlayerId,
 }
 

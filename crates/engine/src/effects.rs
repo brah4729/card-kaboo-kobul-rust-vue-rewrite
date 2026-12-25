@@ -4,7 +4,7 @@
 use crate::cards::public_card;
 use crate::errors::{Handled, illegal};
 use crate::events::{EngineEvent, EventType, emit, emit_private, ev};
-use crate::state::{add_log, is_slot_occupied, set_slot, slot_card};
+use crate::state::{add_log, is_slot_occupied, is_swap_locked, set_slot, slot_card};
 use crate::turn::advance_turn;
 use crate::types::{Action, CardRef, Ctx, GameState, LogEntry, LogKind, Rank};
 
@@ -51,7 +51,7 @@ pub fn resolve_effect(state: &mut GameState, action: &Action, ctx: &mut Ctx, eve
         let Action::EffectKingDecide { swap, .. } = action else { return Err(illegal()) };
         let (Some(a), Some(b)) = (eff.a.as_ref(), eff.b.as_ref()) else { return Err(illegal()) };
         if *swap {
-            if !swap_cards(state, a, b) {
+            if is_swap_locked(state, &me, a) || is_swap_locked(state, &me, b) || !swap_cards(state, a, b) {
                 return Err(illegal());
             }
             effect_log(state, &me, None, "kingSwap");
@@ -149,6 +149,9 @@ pub fn resolve_effect(state: &mut GameState, action: &Action, ctx: &mut Ctx, eve
             if !is_slot_occupied(state, a) || !is_slot_occupied(state, b) {
                 return Err(illegal());
             }
+            if is_swap_locked(state, &me, a) || is_swap_locked(state, &me, b) {
+                return Err(illegal());
+            }
             if !swap_cards(state, a, b) {
                 return Err(illegal());
             }
@@ -166,7 +169,7 @@ pub fn resolve_effect(state: &mut GameState, action: &Action, ctx: &mut Ctx, eve
                 return Err(illegal());
             }
             let own = CardRef { player_id: me.clone(), slot: *slot };
-            if !is_slot_occupied(state, &own) || target.player_id == me {
+            if !is_slot_occupied(state, &own) || is_swap_locked(state, &me, &own) || target.player_id == me {
                 return Err(illegal());
             }
             let Some(received) = slot_card(state, target) else { return Err(illegal()) };

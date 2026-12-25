@@ -72,9 +72,11 @@ function fly(move: Move, reduced: boolean): (() => void) | null {
   if (move.to.zone === 'slot') toEl.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 
   const target = cardIn(toEl);
-  const a = fromEl.getBoundingClientRect();
   const b = toEl.getBoundingClientRect();
-  if (a.width === 0 || b.width === 0) return null;
+  if (b.width === 0) return null;
+  let a = fromEl.getBoundingClientRect();
+  // The slot it left has already closed up: start card-sized, over that spot.
+  if (a.width === 0) a = new DOMRect(a.left - b.width / 2, a.top, b.width, b.height);
 
   if (reduced) {
     markLanded(target);

@@ -1,7 +1,7 @@
 //! Every rule flag, its default, and why. These defaults are the answers
 //! recorded in AGENTS.md §6 "Open decisions" — change them there first, then here.
 
-use crate::types::{EndCondition, KabooPenaltyMode, RuleConfig, TieBreak};
+use crate::types::{EndCondition, RuleConfig, TieBreak};
 
 impl Default for RuleConfig {
     fn default() -> Self {
@@ -16,24 +16,23 @@ impl Default for RuleConfig {
             red_kings_match_rank: true,
             // A tap is stale once the discard top changes (AGENTS.md §6).
             tap_closes_on_discard_change: true,
-            // Abandoning a claimed tap draws a penalty card (AGENTS.md §6).
+            // Abandoning a claimed tap costs a penalty card (AGENTS.md §6).
             tap_timeout_is_wrong_tap: true,
             // You may not tap the card you just put down yourself (owner's rule, 2026-12-08).
             tap_own_discard: false,
             // Deterministic, and leaks nothing, unlike a "closest to the caller" rule.
             tie_break: TieBreak::SeatOrder,
-            // Five rounds, then the lowest cumulative score wins (AGENTS.md §6).
+            // Five rounds, then the most round wins takes the game (AGENTS.md §6).
             end_condition: EndCondition::FixedRounds,
             rounds: 5,
-            score_limit: 100,
-            // A failed call costs the caller their hand PLUS the penalty (AGENTS.md §6).
-            kaboo_penalty_mode: KabooPenaltyMode::Added,
-            kaboo_penalty_points: 20,
+            score_limit: 3,
             // Guarantees the round terminates even if players ping-pong the discard forever.
             turn_limit: 500,
             // Deadlines are stored timestamps; the room's alarm resolves them.
-            turn_deadline_ms: 75_000,
-            peek_deadline_ms: 45_000,
+            // Short, so nobody waits long for one player (owner's call, 2026-12-25).
+            // The turn clock restarts at each step: draw, then swap/discard, then effect.
+            turn_deadline_ms: 30_000,
+            peek_deadline_ms: 30_000,
             tap_deadline_ms: 8_000,
             final_swap_deadline_ms: 20_000,
             hand_size: 4,

@@ -201,13 +201,9 @@ fn next_deadline_is_never_late() {
 
 // --- regression: seeds that once broke an invariant ----------------------------------
 
-/// Step 118: a wrong tap drew the LAST card of the pile as its penalty, which
-/// ends the round while the turn player still held the card they had drawn.
-/// Clearing the field outright deleted that card from the game.
-///
-/// The seed replays the same deal as in the TS suite (the RNG is a faithful
-/// port), but the fuzzer's action stream is not bit-identical, so the scenario
-/// itself is pinned separately in `kaboo.rs`.
+/// A seed that once lost a card: under the old rule a wrong tap drew the last
+/// card of the pile and ended the round while the turn player was mid-draw. A
+/// wrong tap takes the top discard now; the seed stays as one more replay.
 #[test]
 fn regression_seed_1050406591_keeps_every_card() {
     fuzz_round(1_050_406_591, 2, false);

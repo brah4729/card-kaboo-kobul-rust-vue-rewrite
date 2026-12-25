@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use kaboo_engine::cards::occupied_count;
 use kaboo_engine::testkit::act::*;
 use kaboo_engine::testkit::{ArrangeSpec, Table, arrange, card_label, cid, private_to, public_events};
-use kaboo_engine::{DrawSource, EngineErrorCode, EventType, Phase, Rank, RuleConfig, Suit};
+use kaboo_engine::{EngineErrorCode, EventType, Phase, Rank, RuleConfig, Suit};
 
 use Rank::*;
 use Suit::*;
@@ -80,19 +80,52 @@ fn reveals_the_card_that_is_actually_in_the_slot() {
 }
 
 #[test]
-fn allows_each_bottom_slot_exactly_once() {
-    let mut t = Table::players(2);
-    t.ok(peek("p1", 2));
-    t.fail(peek("p1", 2));
-    t.ok(peek("p1", 3));
-    t.fail(peek("p1", 3));
+fn lets_a_player_choose_any_two_of_their_cards_to_look_at() {
+    for first in 0..4 {
+        for second in (0..4).filter(|s| *s != first) {
+            let mut t = Table::players(2);
+            t.ok(peek("p1", first));
+            t.ok(peek("p1", second));
+        }
+    }
 }
 
 #[test]
-fn refuses_the_top_row() {
+fn refuses_a_third_look() {
     let mut t = Table::players(2);
-    t.fail(peek("p1", 0));
+    t.ok(peek("p1", 0));
+    t.ok(peek("p1", 3));
     t.fail(peek("p1", 1));
+    t.fail(peek("p1", 2));
+    // The allowance is each player's own.
+    t.ok(peek("p2", 1));
+}
+
+#[test]
+fn refuses_a_second_look_at_the_same_card_without_spending_the_other_look() {
+    let mut t = Table::players(2);
+    t.ok(peek("p1", 1));
+    t.fail(peek("p1", 1));
+    t.ok(peek("p1", 2));
+}
+
+#[test]
+fn refuses_a_look_at_a_slot_that_does_not_exist() {
+    let mut t = Table::players(2);
+    t.fail(peek("p1", 4));
+}
+
+#[test]
+fn does_not_keep_the_table_waiting_more_than_thirty_seconds_for_one_player() {
+    let mut t = Table::players(2);
+    t.advance(30_000);
+    t.send(ready("p1"));
+    assert_eq!(t.state.phase, Phase::TurnStart, "the opening look is over");
+
+    let mut t = playing();
+    t.advance(30_000);
+    t.send(ready("p1"));
+    assert_eq!(t.state.phase, Phase::Drawn, "the silent player's draw was made for them");
 }
 
 #[test]
@@ -199,16 +232,20 @@ fn discards_the_drawn_card_and_passes_the_turn() {
 }
 
 #[test]
-fn takes_the_top_of_the_discard() {
+fn taking_from_the_discard_adds_the_card_to_your_hand_and_ends_your_turn() {
     let mut t = playing();
-    arrange(&mut t, ArrangeSpec::default().discard(&[cid(Three, S), cid(Eight, D)]));
+    arrange(&mut t, ArrangeSpec::default().discard(&[cid(Three, S), cid(K, H)]));
+    let before = t.hand_of("p2");
     t.ok(take("p2"));
-    let drawn = t.state.drawn.clone().unwrap();
-    assert_eq!(drawn.from, DrawSource::Discard);
-    assert_eq!(drawn.card_id, cid(Eight, D));
-    assert_eq!(t.state.discard.len(), 1);
-    t.ok(discard("p2"));
-    assert_eq!(top(&t), Some(cid(Eight, D)));
+
+    let hand = t.hand_of("p2");
+    assert_eq!(hand.len(), 5);
+    assert_eq!(hand[..4], before[..], "the cards they already had stay where they were");
+    assert_eq!(hand[4], Some(cid(K, H)));
+    assert_eq!(t.state.discard, vec![cid(Three, S)]);
+    assert!(t.state.drawn.is_none());
+    assert_eq!(t.state.phase, Phase::TurnStart);
+    assert_eq!(t.turn_id(), "p1");
 }
 
 #[test]
@@ -247,6 +284,64 @@ fn lets_a_player_swap_into_an_empty_slot_without_discarding_anything() {
     t.ok(swap("p2", 2));
     assert_eq!(t.hand_of("p2")[2], Some(cid(Six, H)));
     assert!(t.state.discard.is_empty());
+}
+
+// `playing()` has everyone look at slots 2 and 3 in the opening peek.
+
+#[test]
+fn refuses_to_swap_a_card_you_looked_at_on_your_first_turn() {
+    let mut t = playing();
+    arrange(&mut t, ArrangeSpec::default().deck(&[cid(Four, H)]));
+    t.ok(draw("p2"));
+    t.fail(swap("p2", 2));
+    t.fail(swap("p2", 3));
+    t.ok(swap("p2", 0));
+}
+
+#[test]
+fn allows_swapping_a_card_you_looked_at_from_your_second_turn() {
+    let mut t = playing();
+    arrange(&mut t, ArrangeSpec::default().deck(&[cid(Four, H), cid(Five, H), cid(Six, H)]));
+    t.ok(draw("p2"));
+    t.ok(discard("p2"));
+    t.ok(draw("p1"));
+    t.fail(swap("p1", 2));
+    t.ok(discard("p1"));
+    t.ok(draw("p2"));
+    t.ok(swap("p2", 2));
+    assert_eq!(t.hand_of("p2")[2], Some(cid(Six, H)));
+}
+
+#[test]
+fn no_power_moves_a_card_you_looked_at_on_your_first_turn() {
+    let mut t = playing();
+    discard_card(&mut t, cid(Q, H));
+    t.fail(queen_swap("p2", 2, r("p1", 0)));
+    t.ok(queen_swap("p2", 0, r("p1", 0)));
+
+    let mut t = playing();
+    discard_card(&mut t, cid(J, H));
+    t.fail(blind_swap("p2", r("p2", 2), r("p1", 0)));
+    t.fail(blind_swap("p2", r("p1", 0), r("p2", 3)));
+    t.ok(blind_swap("p2", r("p2", 0), r("p1", 2)));
+
+    // A King may still look; only the swap is off.
+    let mut t = playing();
+    discard_card(&mut t, cid(K, H));
+    t.ok(king_peek("p2", r("p2", 2), r("p1", 0)));
+    t.fail(king_decide("p2", true));
+    t.ok(king_decide("p2", false));
+}
+
+#[test]
+fn a_looked_at_card_that_was_swapped_away_no_longer_locks_its_slot() {
+    let mut t = playing();
+    discard_card(&mut t, cid(J, H));
+    t.ok(blind_swap("p2", r("p2", 0), r("p1", 2)));
+    arrange(&mut t, ArrangeSpec::default().deck(&[cid(Four, H)]));
+    t.ok(draw("p1"));
+    t.fail(swap("p1", 3));
+    t.ok(swap("p1", 2));
 }
 
 #[test]
@@ -438,6 +533,18 @@ fn lets_a_player_decline_their_own_effect() {
     discard_card(&mut t, cid(J, H));
     t.ok(skip("p2"));
     assert_eq!(t.turn_id(), "p1");
+}
+
+#[test]
+fn gives_no_power_to_a_card_that_came_from_the_discard_pile() {
+    for rank in [Seven, Eight, Nine, Ten, J, Q, K] {
+        let mut t = playing();
+        arrange(&mut t, ArrangeSpec::default().discard(&[cid(Three, S), cid(rank, D)]));
+        t.ok(take("p2"));
+        assert!(t.state.effect.is_none(), "{rank:?} was not newly drawn, so it has no power");
+        t.fail(discard("p2"));
+        assert_eq!(t.turn_id(), "p1");
+    }
 }
 
 #[test]

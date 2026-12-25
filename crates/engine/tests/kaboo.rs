@@ -1,8 +1,6 @@
 use kaboo_engine::testkit::act::*;
 use kaboo_engine::testkit::{ArrangeSpec, Table, accounting_errors, arrange, arrange_short_deck, cid, hands};
-use kaboo_engine::{
-    DrawSource, EndCondition, EngineErrorCode, EventType, KabooPenaltyMode, Phase, Rank, RuleConfig, Suit,
-};
+use kaboo_engine::{EndCondition, EngineErrorCode, EventType, Phase, Rank, RuleConfig, Suit};
 
 use Rank::*;
 use Suit::*;
@@ -115,7 +113,8 @@ fn can_be_countered_and_the_counter_is_scored_as_a_caller() {
     let result = t.state.round_result.clone().unwrap();
     assert_eq!(result.winner_id, "p2");
     assert_eq!(result.penalty_ids, vec!["p1"]);
-    assert_eq!(result.awarded["p1"], 40 + 20);
+    assert_eq!(result.awarded["p1"], 0);
+    assert_eq!(result.awarded["p2"], 1);
 }
 
 #[test]
@@ -191,7 +190,7 @@ fn two_hands(rules: RuleConfig, p1: &[u8], p2: &[u8]) -> Table {
 }
 
 #[test]
-fn scores_the_round_winner_zero_and_everyone_else_their_values() {
+fn gives_the_round_winner_one_point_and_everyone_else_none() {
     let mut t = playing(3, RuleConfig::default());
     arrange(
         &mut t,
@@ -212,36 +211,32 @@ fn scores_the_round_winner_zero_and_everyone_else_their_values() {
         vec![("p1".into(), 2), ("p2".into(), 11), ("p3".into(), 18)]
     );
     assert_eq!(result.winner_id, "p1");
-    assert_eq!(result.awarded["p1"], 0);
+    assert_eq!(
+        result.awarded.into_iter().collect::<Vec<_>>(),
+        vec![("p1".into(), 1), ("p2".into(), 0), ("p3".into(), 0)]
+    );
 }
 
 #[test]
-fn penalises_a_caller_who_did_not_win_on_top_of_their_hand() {
+fn gives_a_caller_who_did_not_win_nothing_and_names_them() {
     let mut t = two_hands(RuleConfig::default(), &[cid(A, S), cid(A, H)], &[cid(Five, S), cid(Six, D)]);
     call_and_finish(&mut t);
     let result = t.state.round_result.clone().unwrap();
     assert_eq!(result.winner_id, "p1");
     assert_eq!(result.penalty_ids, vec!["p2"]);
-    assert_eq!(result.awarded["p1"], 0);
-    assert_eq!(result.awarded["p2"], 11 + 20);
+    assert_eq!(result.awarded["p1"], 1);
+    assert_eq!(result.awarded["p2"], 0);
+    assert_eq!(result.totals["p2"], 11, "the round value is the cards alone");
 }
 
 #[test]
-fn charges_a_flat_penalty_when_the_rule_says_flat() {
-    let rules = RuleConfig { kaboo_penalty_mode: KabooPenaltyMode::Flat, ..Default::default() };
-    let mut t = two_hands(rules, &[cid(A, S), cid(A, H)], &[cid(Five, S), cid(Six, D)]);
-    call_and_finish(&mut t);
-    assert_eq!(t.state.round_result.as_ref().unwrap().awarded["p2"], 20);
-}
-
-#[test]
-fn gives_a_caller_who_did_win_a_clean_zero() {
+fn gives_a_caller_who_did_win_the_point() {
     let mut t = two_hands(RuleConfig::default(), &[cid(Five, S), cid(Six, D)], &[cid(A, S), cid(A, H)]);
     call_and_finish(&mut t);
     let result = t.state.round_result.clone().unwrap();
     assert_eq!(result.winner_id, "p2");
     assert!(result.penalty_ids.is_empty());
-    assert_eq!(result.awarded["p2"], 0);
+    assert_eq!(result.awarded["p2"], 1);
 }
 
 #[test]
@@ -274,15 +269,28 @@ fn breaks_a_tie_in_favour_of_the_seat_nearest_the_dealer_walking_left() {
 }
 
 #[test]
-fn folds_the_round_into_the_cumulative_score_and_deals_the_next() {
+fn counts_round_wins_across_rounds() {
     let rules = RuleConfig { rounds: 3, ..Default::default() };
     let mut t = two_hands(rules, &[cid(A, S), cid(A, H)], &[cid(Five, S), cid(Six, D)]);
     call_and_finish(&mut t);
-    assert_eq!(player(&t, "p2").score, 31);
+    assert_eq!(player(&t, "p1").score, 1);
+    assert_eq!(player(&t, "p2").score, 0);
     t.ok(cont("p1"));
     assert_eq!(t.state.round, 2);
     assert_eq!(t.state.phase, Phase::Peek);
-    assert_eq!(player(&t, "p2").score, 31);
+    assert_eq!(player(&t, "p1").score, 1, "wins carry over to the next round");
+}
+
+#[test]
+fn the_player_with_the_most_round_wins_wins_the_game() {
+    let rules = RuleConfig { rounds: 1, ..Default::default() };
+    let mut t = two_hands(rules, &[cid(A, S), cid(A, H)], &[cid(Five, S), cid(Six, D)]);
+    t.state.players[1].score = 2; // p2 won two earlier rounds; p1 is about to win this one
+    call_and_finish(&mut t);
+    t.ok(cont("p1"));
+    let result = t.state.game_result.clone().unwrap();
+    assert_eq!(result.winner_id, "p2");
+    assert_eq!(result.standings.iter().map(|s| s.score).collect::<Vec<_>>(), vec![2, 1]);
 }
 
 #[test]
@@ -298,11 +306,11 @@ fn ends_after_the_configured_number_of_rounds() {
 }
 
 #[test]
-fn supports_a_score_threshold_ending() {
-    let rules = RuleConfig { end_condition: EndCondition::ScoreThreshold, score_limit: 10, ..Default::default() };
+fn can_end_as_soon_as_a_player_has_enough_wins() {
+    let rules = RuleConfig { end_condition: EndCondition::ScoreThreshold, score_limit: 1, ..Default::default() };
     let mut t = two_hands(rules, &[cid(A, S), cid(A, H)], &[cid(Nine, S), cid(Nine, D)]);
     call_and_finish(&mut t);
-    t.ok(cont("p1")); // p2 is on 18 + 20 = 38, past the limit
+    t.ok(cont("p1"));
     assert_eq!(t.state.phase, Phase::GameOver);
     assert_eq!(t.state.game_result.as_ref().unwrap().reason, EndCondition::ScoreThreshold);
 }
@@ -412,7 +420,7 @@ fn lets_only_the_drawer_decide() {
 }
 
 #[test]
-fn ends_the_round_with_no_swap_when_a_wrong_tap_penalty_takes_the_last_card() {
+fn a_wrong_tap_never_ends_the_round_because_it_leaves_the_draw_pile_alone() {
     let mut t = two();
     arrange_short_deck(
         &mut t,
@@ -428,12 +436,10 @@ fn ends_the_round_with_no_swap_when_a_wrong_tap_penalty_takes_the_last_card() {
     t.ok(tap("p1", seq));
     t.ok(tap_choose("p1", r("p1", 0)));
 
-    let hand = t.hand_of("p1");
-    assert_eq!(hand.len(), 5, "the penalty card always lands in the hand");
-    assert_eq!(hand[4], Some(cid(K, H)));
-    assert_eq!(t.state.phase, Phase::Reveal);
-    assert!(t.state.held_card_id.is_none());
-    assert!(t.state.set_aside.is_none());
+    assert_eq!(t.hand_of("p1")[4], Some(cid(Seven, D)));
+    assert_eq!(t.state.deck, vec![cid(K, H)]);
+    assert_eq!(t.state.phase, Phase::TurnStart);
+    assert_eq!(t.turn_id(), "p2");
 }
 
 #[test]
@@ -446,10 +452,8 @@ fn never_reshuffles_the_discard_back_into_the_draw_pile() {
     assert_eq!(t.state.discard.len(), before);
 }
 
-/// Regression (fuzz seed 1050406591): a wrong-tap penalty drawing the LAST card
-/// ends the round while the turn player is mid-draw; that card must not vanish.
 #[test]
-fn keeps_the_turn_players_drawn_card_when_a_wrong_tap_penalty_ends_the_round() {
+fn a_wrong_tap_leaves_the_turn_players_drawn_card_with_them() {
     let mut t = two();
     arrange_short_deck(
         &mut t,
@@ -457,42 +461,35 @@ fn keeps_the_turn_players_drawn_card_when_a_wrong_tap_penalty_ends_the_round() {
             ("p1", &[cid(Five, S), cid(Six, D), cid(Eight, C), cid(Nine, S)]), // nothing matches the 7
             ("p2", &[cid(A, S), cid(Two, D), cid(Three, C), cid(Four, S)]),
         ]),
-        &[cid(K, H), cid(Q, H)], // p2 draws the king; the queen is the last card
+        &[cid(K, H), cid(Q, H)],
         &[cid(Seven, D)],
     );
     t.ok(draw("p2"));
-    assert_eq!(t.state.deck.len(), 1, "one card left, so not a deck-out yet");
-
     let seq = t.state.discard_seq;
     t.ok(tap("p1", seq));
     t.ok(tap_choose("p1", r("p1", 0)));
 
-    assert_eq!(t.state.phase, Phase::Reveal);
+    assert_eq!(t.state.phase, Phase::Drawn);
+    assert_eq!(t.state.drawn.as_ref().unwrap().card_id, cid(K, H));
     assert!(accounting_errors(&t.state, 52).is_empty(), "{:?}", accounting_errors(&t.state, 52));
-    assert_eq!(t.hand_of("p2")[4], Some(cid(K, H)));
-    assert_eq!(t.state.round_result.as_ref().unwrap().totals["p2"], 1 + 2 + 3 + 4 - 1);
+    t.ok(swap("p2", 2));
+    assert_eq!(t.hand_of("p2")[2], Some(cid(K, H)));
 }
 
 #[test]
-fn keeps_a_drawn_card_taken_from_the_discard_when_the_round_is_cut_short() {
+fn counts_a_card_added_from_the_discard_pile() {
     let mut t = two();
-    arrange_short_deck(
+    arrange(
         &mut t,
-        hands(&[
-            ("p1", &[cid(Five, S), cid(Six, D), cid(Eight, C), cid(Nine, S)]),
-            ("p2", &[cid(A, S), cid(Two, D), cid(Three, C), cid(Four, S)]),
-        ]),
-        &[cid(Q, H)],     // the last card of the pile
-        &[cid(Seven, D)], // p2 takes this one
+        ArrangeSpec::default()
+            .hand("p2", &[cid(A, S), cid(A, H), cid(A, D), cid(A, C)]) // 4
+            .deck(&[cid(Two, C), cid(Three, C)])
+            .discard(&[cid(K, H)]), // -1
     );
     t.ok(take("p2"));
-    assert_eq!(t.state.drawn.as_ref().unwrap().from, DrawSource::Discard);
-
-    let seq = t.state.discard_seq;
-    t.ok(tap("p1", seq));
-    t.ok(tap_choose("p1", r("p1", 0)));
-
-    assert_eq!(t.state.phase, Phase::Reveal);
-    assert!(accounting_errors(&t.state, 52).is_empty());
-    assert_eq!(t.hand_of("p2")[4], Some(cid(Seven, D)));
+    t.ok(kaboo("p1"));
+    t.ok(draw("p2"));
+    t.ok(discard("p2"));
+    assert_eq!(t.hand_of("p2").len(), 5);
+    assert_eq!(t.state.round_result.as_ref().unwrap().totals["p2"], 3);
 }

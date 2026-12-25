@@ -4,10 +4,11 @@ use crate::cards::{card, effect_for, public_card};
 use crate::effects::resolve_effect;
 use crate::errors::{Handled, err, illegal};
 use crate::events::{EngineEvent, EventType, emit, emit_private, ev};
+use crate::project::peekable_slots;
 use crate::scoring::{build_game_result, should_game_end};
 use crate::state::{
-    PEEK_SLOTS, add_log, create_game, discard_top, draw_pile_empty, get_player, get_player_mut, pop_deck, push_discard,
-    set_slot, start_next_round, turn_player_id,
+    add_log, create_game, draw_pile_empty, get_player, get_player_mut, pop_deck, push_discard, set_slot,
+    start_next_round, take_discard_top, turn_player_id,
 };
 use crate::tap::{handle_tap_action, resolve_tap_deadline};
 use crate::turn::{advance_turn, begin_final_turns, reveal_round};
@@ -158,16 +159,15 @@ fn blocked_by_tap(state: &GameState) -> Handled {
 }
 
 fn handle_peek(state: &mut GameState, player_id: &str, slot: usize, events: &mut Vec<EngineEvent>) -> Handled {
-    if state.phase != Phase::Peek {
+    // One definition of what may be looked at: the one the client is shown.
+    if !peekable_slots(state, player_id).contains(&slot) {
         return Err(illegal());
     }
     let p = get_player_mut(state, player_id).ok_or_else(illegal)?;
-    if p.ready || !PEEK_SLOTS.contains(&slot) || p.peeked.get(slot).copied().unwrap_or(true) {
-        return Err(illegal());
-    }
     let Some(id) = p.hand.get(slot).copied().flatten() else { return Err(illegal()) };
 
     p.peeked[slot] = true;
+    p.first_turn_locks.push(slot);
     emit_private(
         events,
         player_id,
@@ -269,20 +269,20 @@ fn handle_draw(
     let round = state.round;
 
     if from == DrawSource::Discard {
-        let Some(top) = discard_top(state) else { return Err(illegal()) };
-        state.discard.pop();
-        // The top changed, so anyone who claimed a tap against the old top is stale.
-        state.discard_seq += 1;
-        // Who put the uncovered card there is not tracked: it is open to everyone.
-        state.discard_by = None;
-        state.drawn = Some(Drawn { card_id: top, from: DrawSource::Discard, by: player_id.into() });
-        state.phase = Phase::Drawn;
-        state.turn_deadline = ctx.now + state.rules.turn_deadline_ms;
+        // HOUSE RULE: the card is ADDED to their hand, in a slot of its own. No
+        // swap, no power, and that is their turn.
+        let Some((top, slot)) = take_discard_top(state, player_id) else { return Err(illegal()) };
         add_log(state, LogEntry::new(round, LogKind::TookDiscard).actor(player_id));
         emit(
             events,
-            EngineEvent { by: Some(player_id.into()), card: Some(public_card(top)), ..ev(EventType::TookDiscard) },
+            EngineEvent {
+                by: Some(player_id.into()),
+                slot: Some(slot),
+                card: Some(public_card(top)),
+                ..ev(EventType::TookDiscard)
+            },
         );
+        advance_turn(state, ctx, events);
         return Ok(());
     }
 
@@ -308,7 +308,7 @@ fn handle_draw(
         return Ok(());
     }
 
-    state.drawn = Some(Drawn { card_id: id, from: DrawSource::Deck, by: player_id.into() });
+    state.drawn = Some(Drawn { card_id: id, by: player_id.into() });
     state.phase = Phase::Drawn;
     state.turn_deadline = ctx.now + state.rules.turn_deadline_ms;
     add_log(state, LogEntry::new(round, LogKind::Drew).actor(player_id));
@@ -351,7 +351,7 @@ fn handle_swap(
     let (Some(d), Some(p)) = (state.drawn.clone(), get_player(state, player_id)) else {
         return Err(illegal());
     };
-    if slot >= p.hand.len() {
+    if slot >= p.hand.len() || p.first_turn_locks.contains(&slot) {
         return Err(illegal());
     }
 
@@ -385,7 +385,8 @@ fn handle_discard(state: &mut GameState, player_id: &str, ctx: &mut Ctx, events:
         EngineEvent { by: Some(player_id.into()), card: Some(public_card(d.card_id)), ..ev(EventType::Discarded) },
     );
 
-    // Only a discarded card triggers an effect — never a swap, never a tap.
+    // Only a newly drawn card triggers an effect when it is discarded — never a
+    // card taken from the discard pile, never a swap, never a tap.
     if effect_for(c).is_some() {
         state.effect =
             Some(EffectState { by: player_id.into(), rank: c.rank, a: None, b: None, awaiting_king_decision: false });

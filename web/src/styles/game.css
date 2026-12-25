@@ -79,6 +79,26 @@ body {
   color: var(--c-ink-soft);
 }
 
+/* On a phone the bar has one row to spend. "Live" is the normal state and says
+   nothing; "reconnecting" is news, and still shows. */
+@media (max-width: 30rem) {
+  .kb-topbar > .kb-chip--connected {
+    display: none;
+  }
+
+  .kb-topbar {
+    gap: var(--space-1);
+  }
+
+  .kb-topbar > * {
+    letter-spacing: normal;
+  }
+
+  .kb-topbar > .kb-btn--small {
+    padding-inline: var(--space-2);
+  }
+}
+
 .kb-status {
   display: flex;
   align-items: center;
@@ -179,8 +199,8 @@ body {
 /* --- Hand ----------------------------------------------------------------- */
 .kb-hand {
   /* One row, side by side, that scrolls sideways when it runs out of room.
-     Players still remember WHERE a card is, so slots are never compacted or
-     reordered; a penalty card simply extends the row instead of wrapping into a
+     Players still remember WHERE a card is, so cards are never reordered or
+     renumbered; an added card simply extends the row instead of wrapping into a
      shape nobody has learned. The first four fit a phone without scrolling. */
   display: flex;
   flex-wrap: nowrap;
@@ -209,6 +229,12 @@ body {
   position: relative;
   flex: 0 0 auto;
   scroll-snap-align: center;
+}
+
+/* A slot whose card left: no width, and it takes back the gap it would add. */
+.kb-hand__cell--gone {
+  width: 0;
+  margin-inline-end: calc(-1 * var(--space-2));
 }
 
 .kb-hand__index {
@@ -380,11 +406,11 @@ button.kb-card:enabled:active {
   position: absolute;
   inset: 0;
   overflow: hidden;
-  background: var(--c-bg);
+  background: var(--c-card-paper);
 }
 
 .kb-ghost__layer--back {
-  background: var(--c-ink);
+  background: var(--c-card-ink);
 }
 
 /* The face image overshoots its frame by 4%, so the deck's own rounded border
@@ -412,14 +438,14 @@ button.kb-card:enabled:active {
 .kb-card__back {
   position: absolute;
   inset: 3px;
-  border: var(--bw-2) solid var(--c-bg);
+  border: var(--bw-2) solid var(--c-card-paper);
 }
 
 .kb-card__back::after {
   content: '';
   position: absolute;
   inset: 3px;
-  border: var(--bw-1) solid var(--c-bg);
+  border: var(--bw-1) solid var(--c-card-paper);
   opacity: 0.5;
 }
 
@@ -518,7 +544,7 @@ button.kb-card:enabled:active {
      came to 369px against 358px of gutter, and those 11px were a whole extra
      band of the dock — 80px off the table — to say the same thing. */
   gap: var(--space-2);
-  background: var(--c-highlight);
+  background: var(--c-highlight-surface);
   border: var(--bw-2) solid var(--c-ink);
   box-shadow: var(--shadow);
   padding: var(--space-2) var(--space-3);
@@ -602,11 +628,11 @@ button.kb-card:enabled:active {
 }
 
 .kb-panel--scores .kb-scores__name {
-  flex: 0 0 auto;
+  flex: 0 1 auto;
 }
 
 .kb-panel--scores .kb-scores__row--turn {
-  background: var(--c-highlight);
+  background: var(--c-highlight-surface);
 }
 
 /* The round is already in the topbar and the draw pile is already a number on
@@ -649,29 +675,35 @@ button.kb-card:enabled:active {
 
 .kb-scores__row--turn {
   border-color: var(--c-ink);
-  background: var(--c-highlight);
+  background: var(--c-highlight-surface);
 }
 
 .kb-scores__row--you {
   font-weight: var(--fw-bold);
 }
 
+/* A long name and its chips wrap; the two values never leave the row. */
 .kb-scores__name {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-1);
   flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
-.kb-scores__cards {
+.kb-scores__round {
   font-family: var(--font-mono);
-  color: var(--c-ink-muted);
+  color: var(--c-ink-soft);
+  white-space: nowrap;
 }
 
-.kb-scores__total {
+.kb-scores__wins {
   font-family: var(--font-mono);
   font-weight: var(--fw-black);
-  min-width: 2ch;
+  min-width: 6ch;
+  white-space: nowrap;
   text-align: right;
 }
 
@@ -723,6 +755,7 @@ button.kb-card:enabled:active {
   border: var(--bw-2) solid var(--c-ink);
   border-radius: var(--radius);
   background: var(--c-bg);
+  color: var(--c-ink);
   font-family: var(--font-mono);
   font-size: var(--text-base);
   width: 100%;
@@ -757,7 +790,7 @@ button.kb-card:enabled:active {
 }
 
 /* On a phone it is the difference between the hand being on screen and not, and
-   the hand's own heading already says which two slots are the bottom two. */
+   the hand's own heading already says how many cards may be looked at. */
 .kb-table--game .kb-footnote {
   display: none;
 }
@@ -892,7 +925,7 @@ button.kb-card:enabled:active {
 
   .kb-panel--scores .kb-scores__row--turn {
     border-color: var(--c-ink);
-    background: var(--c-highlight);
+    background: var(--c-highlight-surface);
   }
 
   .kb-panel--scores .kb-panel__note {

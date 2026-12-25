@@ -48,7 +48,7 @@ export interface FlightView {
   drawPileCount: number;
   discardCount: number;
   discardTop: PublicCard | null;
-  drawn: { from: 'deck' | 'discard'; by: PlayerId; card: PublicCard | null } | null;
+  drawn: { by: PlayerId; card: PublicCard | null } | null;
   heldCard: { card: PublicCard | null } | null;
   players: { id: PlayerId; hand: { index: number; occupied: boolean; gen: number }[] }[];
 }
@@ -103,14 +103,9 @@ export function planFlights(prev: FlightView | null, next: FlightView): Move[] {
 
   // 1. A card was drawn: it travels to the "drawn card" spot.
   if (!prev.drawn && next.drawn) {
-    if (next.drawn.from === 'deck' && drawDown) {
+    if (drawDown) {
       // Face-down out of the pile; face-up on arrival only for the player who drew it.
       return [{ from: { zone: 'draw' }, to: { zone: 'drawn' }, startFace: null, endFace: next.drawn.card }];
-    }
-    if (next.drawn.from === 'discard' && discardDown) {
-      return [
-        { from: { zone: 'discard' }, to: { zone: 'drawn' }, startFace: prev.discardTop, endFace: next.drawn.card },
-      ];
     }
     return [];
   }
@@ -162,9 +157,10 @@ export function planFlights(prev: FlightView | null, next: FlightView): Move[] {
     ];
   }
 
-  // A penalty card: the pile deals one blind into a hand.
-  if (filled.length === 1 && vacated.length === 0 && replaced.length === 0 && drawDown && !discardUp) {
-    return [{ from: { zone: 'draw' }, to: slotAt(filled[0]!), startFace: null, endFace: null }];
+  // A card taken from the discard pile joins a hand, by choice or after a wrong tap. It was face-up for everyone;
+  // it turns face-down on the way, which is what shows "it is now hidden".
+  if (filled.length === 1 && vacated.length === 0 && replaced.length === 0 && discardDown && !drawDown) {
+    return [{ from: { zone: 'discard' }, to: slotAt(filled[0]!), startFace: prev.discardTop, endFace: null }];
   }
 
   return [];

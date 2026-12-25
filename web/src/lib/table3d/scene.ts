@@ -16,7 +16,7 @@ import { backTexture, emptyTexture, faceTexture, ringTexture } from './textures'
 
 /**
  * ============================================================================
- *  THE 3D TABLE — a plain white room, the cards on it, and the one in your hand
+ *  THE 3D TABLE — a plain room, the cards on it, and the one in your hand
  * ============================================================================
  *  Driven entirely by `update()`: every call hands over the projection and its
  *  layout, and the scene eases each card towards where the layout says it is.
@@ -158,6 +158,7 @@ export class TableScene {
   private readonly landing = new Map<string, number>();
   private readonly drawStack: THREE.Mesh;
   private readonly discardStack: THREE.Mesh;
+  private readonly shade = new THREE.ShadowMaterial({ opacity: 0.16 });
   private readonly emptyMat = new THREE.MeshBasicMaterial({ map: emptyTexture(), transparent: true, depthWrite: false });
   private readonly observer: ResizeObserver;
   private readonly reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -196,7 +197,7 @@ export class TableScene {
     this.light.shadow.bias = -0.0004;
     this.scene.add(this.light, this.light.target);
 
-    const floor = new THREE.Mesh(new THREE.PlaneGeometry(80, 80), new THREE.ShadowMaterial({ opacity: 0.16 }));
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(80, 80), this.shade);
     floor.rotation.x = -Math.PI / 2;
     floor.receiveShadow = true;
     this.scene.add(floor);
@@ -258,7 +259,7 @@ export class TableScene {
       }
     }
 
-    // Empty slots.
+    // The open spot of a tap, if there is one.
     for (const [key, mesh] of this.empties) {
       if (!layout.empties.has(key)) {
         mesh.removeFromParent();
@@ -278,6 +279,12 @@ export class TableScene {
 
     this.fitCamera(layout);
     if (prev) this.planMoves(prev, next);
+  }
+
+  /** The room's colour, and how dark a shadow has to be to show on it. The cards never change. */
+  setRoom(background: string, dark: boolean): void {
+    this.scene.background = new THREE.Color(background);
+    this.shade.opacity = dark ? 0.45 : 0.16;
   }
 
   setHover(key: string | null): void {
@@ -325,6 +332,7 @@ export class TableScene {
     for (const card of this.cards.values()) card.dispose();
     this.cards.clear();
     this.emptyMat.dispose();
+    this.shade.dispose();
     this.renderer.dispose();
   }
 

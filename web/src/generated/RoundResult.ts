@@ -10,6 +10,6 @@ totals: { [key in string]: number }, winnerId: string,
  */
 penaltyIds: Array<string>, 
 /**
- * Points added to each player's cumulative score this round.
+ * Points added to each player's score this round: 1 to the winner, 0 to the rest.
  */
 awarded: { [key in string]: number }, };

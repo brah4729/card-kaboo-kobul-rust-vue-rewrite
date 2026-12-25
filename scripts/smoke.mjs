@@ -93,7 +93,7 @@ try {
   // --- deal -----------------------------------------------------------------
   const dealt = await call(`/${code}/start`, { method: 'POST', token: ana });
   ok(view(dealt).phase === 'peek', 'the deal lands in peek');
-  ok(JSON.stringify(view(dealt).peekableSlots) === '[2,3]', `peekable slots ${JSON.stringify(view(dealt).peekableSlots)}`);
+  ok(JSON.stringify(view(dealt).peekableSlots) === '[0,1,2,3]', `peekable slots ${JSON.stringify(view(dealt).peekableSlots)}`);
 
   const benSocket = await openSocket(code, ben);
   ok(await until(benSocket, (m) => m.some((x) => x.room?.view?.phase === 'peek')), "Ben's socket opens on the dealt table");

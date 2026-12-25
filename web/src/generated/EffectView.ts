@@ -2,4 +2,9 @@
 import type { Rank } from "./Rank";
 import type { SlotRef } from "./SlotRef";
 
-export type EffectView = { by: string, rank: Rank, awaitingKingDecision: boolean, a: SlotRef | null, b: SlotRef | null, };
+export type EffectView = { by: string, rank: Rank, awaitingKingDecision: boolean, 
+/**
+ * False when the King looked at a card its player may not swap yet, so
+ * the only answer left is to leave them.
+ */
+canSwap: boolean, a: SlotRef | null, b: SlotRef | null, };

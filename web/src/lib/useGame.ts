@@ -139,6 +139,8 @@ export function useGame(session: StoredSession, onLost: () => void): Game {
     // `eventSeq` is room-wide, so advancing to it is correct: every event
     // addressed to this player carries a seq at or below it.
     if (sync.eventSeq > cursor) cursor = sync.eventSeq;
+    // A fresh deadline is read against a fresh clock, or a 30s wait opens on "31s".
+    now.value = Date.now();
     room.value = sync.room;
   }
 

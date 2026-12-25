@@ -10,6 +10,8 @@ import { computed, defineAsyncComponent, nextTick, ref, watch } from 'vue';
 import type { CardRef } from '@/generated/CardRef';
 import type { Projection } from '@/generated/Projection';
 import { OWN_HAND_DECISIONS, activeIntent, selectableFor, type Intent } from '@/lib/intent';
+import { openSlot } from '@/lib/slots';
+import { peekHint } from '@/lib/status';
 import type { Game } from '@/lib/useGame';
 import ActionBar from './ActionBar.vue';
 import Card from './Card.vue';
@@ -19,6 +21,7 @@ import Hand from './Hand.vue';
 import PeekTray from './PeekTray.vue';
 import Scoreboard from './Scoreboard.vue';
 import StatusPill from './StatusPill.vue';
+import ThemeToggle from './ThemeToggle.vue';
 
 /** Three.js is only fetched by players who are looking at the 3D table. */
 const Table3D = defineAsyncComponent(() => import('./Table3D.vue'));
@@ -208,7 +211,7 @@ const tap = () => props.game.send({ type: 'TAP', playerId: you.value, seenSeq: p
       <span class="kb-label">Round {{ view.round }}/{{ view.rounds }}</span>
       <!-- Honest about the transport: without the socket, moves appear more slowly. -->
       <span
-        class="kb-chip"
+        :class="['kb-chip', { 'kb-chip--connected': game.live.value }]"
         :title="game.live.value ? 'Live updates are on.' : 'Reconnecting — the table refreshes every few seconds meanwhile.'"
       >
         {{ game.live.value ? 'live' : 'reconnecting' }}
@@ -216,6 +219,7 @@ const tap = () => props.game.send({ type: 'TAP', playerId: you.value, seenSeq: p
       <button v-if="webgl" type="button" class="kb-btn kb-btn--small" :aria-pressed="in3d" @click="setTable(!in3d)">
         3D
       </button>
+      <ThemeToggle />
       <button type="button" class="kb-btn kb-btn--small" @click="emit('quit')">Leave</button>
     </header>
 
@@ -242,6 +246,7 @@ const tap = () => props.game.send({ type: 'TAP', playerId: you.value, seenSeq: p
               :slots="p.hand"
               :label="`${p.name}'s cards`"
               :owner-id="p.id"
+              :open-slot="openSlot(view.tap, p.id)"
               compact
               :selectable-slots="selectable.get(p.id) ?? []"
               :selected-slot="picks[0]?.playerId === p.id ? picks[0].slot : null"
@@ -288,11 +293,12 @@ const tap = () => props.game.send({ type: 'TAP', playerId: you.value, seenSeq: p
         </div>
 
         <section ref="ownCards" class="kb-you" aria-label="Your cards">
-          <h3 class="kb-label">{{ me?.name }} {{ view.phase === 'peek' ? '· peek at cards 3 and 4' : '' }}</h3>
+          <h3 class="kb-label">{{ me?.name }} {{ view.peeksLeft > 0 ? `· ${peekHint(view)}` : '' }}</h3>
           <Hand
             :slots="me?.hand ?? []"
             label="your cards"
             :owner-id="you"
+            :open-slot="openSlot(view.tap, you)"
             :selectable-slots="ownSelectable"
             :live-slots="liveSlots"
             :selected-slot="picks[0]?.playerId === you ? picks[0].slot : null"
@@ -304,7 +310,7 @@ const tap = () => props.game.send({ type: 'TAP', playerId: you.value, seenSeq: p
       <GameLog :view="view" />
     </div>
 
-    <p class="kb-footnote">Peek at cards 3 and 4 at the start. Card positions never move — that is the memory game.</p>
+    <p class="kb-footnote">Look at any 2 of your cards at the start. Cards keep their order and number — that is the memory game.</p>
 
     <!-- Everything you can do, and anything the server refused, in one bar
          pinned to the bottom — where the thumb already is on a phone. -->

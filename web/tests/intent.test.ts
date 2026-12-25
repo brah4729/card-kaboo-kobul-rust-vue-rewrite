@@ -7,6 +7,7 @@ function view(overrides: Partial<Projection> = {}): Projection {
   const hand = (n: number) => Array.from({ length: n }, (_, index) => ({ index, occupied: true, gen: 0, face: null }));
   return {
     youId: 'p1',
+    swappableSlots: [0, 1, 2, 3],
     tap: null,
     players: [
       { id: 'p1', hand: hand(4) },
@@ -43,6 +44,16 @@ describe('activeIntent — the tap bug (AGENTS.md §7)', () => {
 describe('selectableFor', () => {
   it('offers only your own cards for a swap', () => {
     expect([...selectableFor(view(), 'swap').keys()]).toEqual(['p1']);
+  });
+
+  it('leaves out your cards the server says cannot be swapped yet', () => {
+    const v = view({ swappableSlots: [2, 3] });
+    for (const intent of ['swap', 'queenOwn', 'blindFirst', 'blindSecond'] as const) {
+      expect(selectableFor(v, intent).get('p1')).toEqual([2, 3]);
+    }
+    // Looking is still allowed.
+    expect(selectableFor(v, 'effectOwn').get('p1')).toEqual([0, 1, 2, 3]);
+    expect(selectableFor(v, 'kingFirst').get('p1')).toEqual([0, 1, 2, 3]);
   });
 
   it("never offers your own cards for a look at someone else's", () => {

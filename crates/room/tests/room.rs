@@ -25,8 +25,7 @@ fn turn_move(view: &Projection, actor: &str) -> Option<Action> {
     let slot = view.players.iter().find(|p| p.id == actor)?.hand.iter().find(|s| s.occupied).map(|s| s.index);
     let legal = &view.legal_actions;
     if legal.contains(&Draw) {
-        let from = if view.discard_top.is_some() { DrawSource::Discard } else { DrawSource::Deck };
-        return Some(Action::Draw { player_id: actor.into(), from });
+        return Some(Action::Draw { player_id: actor.into(), from: DrawSource::Deck });
     }
     if legal.contains(&Swap)
         && let Some(slot) = slot
@@ -366,7 +365,7 @@ fn pushes_nothing_for_a_refused_move_that_moved_nothing() {
     let mut server = Server::new(7);
     let (code, seats) = server.deal(&["Ana", "Bo"]);
     server.pushes.clear();
-    let result = server.act(&code, &seats[0].token, &act::peek("p1", 0)); // top row: refused
+    let result = server.act(&code, &seats[0].token, &act::peek("p1", 9)); // no such slot: refused
     assert!(result.refusal.is_some());
     assert!(server.pushes.is_empty());
 }

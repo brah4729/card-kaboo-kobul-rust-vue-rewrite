@@ -85,10 +85,10 @@ bun run cards            # re-render web/public/cards/ from the pinned upstream 
   TypeScript was not committed with them. Never edit those files by hand.
 - **Driving the UI:** `scripts/ui-drive.js` is a Playwright function (run it through Playwright's
   `browser_run_code` with the file) that opens two isolated phone-sized contexts and plays create →
-  join → deal → peek → every effect → skip → an off-turn tap, asserting as it goes. It pins the
+  join → deal → peek → every effect → skip → a tap, asserting as it goes. It pins the
   **2D** table (it reads that DOM: `.kb-you`, `data-flight`). The 3D table passes the same drive with
   three selector swaps (the drawn card's label lives on `.kb-3d [aria-label^=…]`, pickable cards are
-  `.kb-3d__hit`, and the deal is waited on by "Look at cards 3 and 4") — last run 2026-12-06, ALL GOOD.
+  `.kb-3d__hit`, and the deal is waited on by "Look at any 2 cards") — last run 2026-12-06, ALL GOOD.
 
 **Secrets.** One, required: **`ROOM_SECRET`**, the HMAC key that signs session tokens.
 Production: `wrangler secret put ROOM_SECRET`. Local: `.dev.vars` (gitignored), written by
@@ -106,7 +106,7 @@ crates/
     src/types.rs        GameState · Action (serde-tagged, SCREAMING_SNAKE) · RuleConfig · LogEntry …
     src/reduce.rs       apply_action · tick · next_deadline · start_game      ← the public API
     src/project.rs      project · legal_actions · peekable_slots              ← the hidden-info boundary
-    src/state.rs        create_game · deal · PEEK_SLOTS · MIN/MAX_PLAYERS · slot mutation (bumps gen)
+    src/state.rs        create_game · deal · PEEK_COUNT · MIN/MAX_PLAYERS · slot mutation (bumps gen)
     src/turn.rs         advance_turn · KABOO final turns · settle_loose_cards · reveal_round
     src/effects.rs      7/8 · 9/10 · J · Q · K
     src/tap.rs          claim · choose · place · decline · timeout penalty
@@ -126,15 +126,15 @@ crates/
 web/                  ← Vue 3 + TypeScript SPA (Vite)
   src/App.vue           Join → Room (Lobby | Game). One question: is there a stored seat?
   src/components/       RoomScreen (mounts useGame once) · LobbyScreen · JoinScreen · GameScreen ·
-                        ActionBar · Card · Hand · CardFlights · PeekTray · StatusPill · Scoreboard · GameLog ·
+                        ActionBar · Card · Hand · CardFlights · PeekTray · StatusPill · ThemeToggle · Scoreboard · GameLog ·
                         Table3D (the 3D centre: canvas + real <button>s laid over the cards)
   src/lib/              api.ts (the only fetch) · socket.ts (the room WebSocket + HTTP fallback) ·
-                        useGame.ts (the composable) · session.ts · intent.ts · flights.ts (pure) · cards.ts · protocol.ts
+                        useGame.ts (the composable) · session.ts · theme.ts · status.ts · intent.ts · flights.ts (pure) · cards.ts · protocol.ts
   src/lib/table3d/      layout.ts (pure: a pose per place) · scene.ts (Three.js) · textures.ts (card art)
   src/generated/        ts-rs output — never edit
   src/styles/           tokens.css ← the ONLY place raw values are defined. game.css is layout only.
   public/cards/         54 PNGs (52 + 2 jokers), public domain — see public/cards/README.md
-  tests/                flights · intent (incl. the tap-bug regression) · socket + notice labels · table3d (layout)
+  tests/                flights · status · theme · intent (incl. the tap-bug regression) · socket + notice labels · table3d (layout)
 scripts/  smoke.mjs (HTTP + WS against a running Worker) · ui-drive.js (two browsers) · dev-secret.mjs · cards.mjs
 wrangler.toml         Worker + assets (SPA fallback, /api/* to the Worker first) + ROOM binding + SQLite migration
 ```
@@ -177,18 +177,23 @@ rotates each round.
 **Deck.** 52 cards. Optional Jokers (value 0) behind `rules.jokers`, **default off**.
 Values: Ace=1, 2–10 face value, J/Q/K=10, **RED kings = −1** (both red kings).
 
-**Deal & peek.** 4 face-down cards per player in a 2×2 square. Slots are fixed and **never
-compacted** — players remember positions. Slots `0,1` = far row, `2,3` = **near/bottom row** (the app draws the four in one row, so these read as cards 3 and 4)
-(`PEEK_SLOTS`). Each player may look at their bottom two **once** each, then must remember them —
+**Deal & peek.** 4 face-down cards per player in a 2×2 square. Slot numbers are fixed and **never
+reused or renumbered** — players remember them. On screen the gap a removed card leaves closes up. Each player chooses **any 2** of their own cards to look at
+(`PEEK_COUNT`; owner's rule, 2026-12-25), **once** each, then must remember them —
 `PEEK` does not end the phase; each player's `READY` does.
 
-**A turn.** Draw the top of the draw pile **or** take the top discard, then SWAP or DISCARD.
+**A turn.** Draw the top of the draw pile, then SWAP or DISCARD — **or** add the top discard to your hand.
 - **Swap:** replace one of your own cards. The replaced card goes face-up onto the discard; you may
   **not** look at it first.
 - **Discard:** put the drawn card on the discard; it may trigger an effect.
-- *Logged assumption:* a card taken from the discard must be **swapped**, not discarded back.
+- **First turn:** a player may not swap a card they looked at in the opening peek, by drawn card, J, Q
+  or K (owner's rule, 2026-12-25). They may still look at it or tap with it. Their first turn ending
+  in any way lifts it.
+- **Taking the discard** (owner's rule, 2026-12-25): the card is **added** to the hand in a new slot,
+  face-down, and the turn ends. No swap, no power, no `drawn` step.
 
-**Effects** (triggered by the discarded card):
+**Effects** (triggered by discarding a card **newly drawn from the draw pile**; a card taken from the
+discard has no power — owner's rule, 2026-12-25):
 
 | Card | Effect |
 |---|---|
@@ -203,24 +208,25 @@ tap — **except the player who put that card on the pile** (owner's rule, 2026-
 someone else's discard). A successful tap makes the tapper the one who put the new top down. First
 valid tap wins. The tapper discards at least one matching card, from **any** player's
 hand; if it was another player's, they may place one of their own cards in its spot. A **wrong
-tap**: the card goes back and the tapper draws a blind card into their hand. A wrong tap is a
+tap**: the named card stays where it was and the **top discard is added to the tapper's hand**, face-down
+(owner's rule, 2026-12-25). The draw pile is not touched. A wrong tap is a
 **successful action, not an error** — refusing it would reveal whether the card matched.
 
 **KABOO.** At the start of your turn you may call it (intended when you believe your total is ≤ 3).
 The 3-point condition is **NOT enforced server-side** — rejecting it would leak hidden information;
-the +20 penalty punishes bad calls. Afterwards every other player gets exactly **one** final turn.
+a bad call simply does not win the round. Afterwards every other player gets exactly **one** final turn.
 Losing all your cards **auto-KABOOOs**. **Counter-KABOO:** after a KABOO, a player may skip their
 turn and counter-KABOO to try to score lower than the original caller.
 
 **HOUSE RULE — DECK OUT.** The moment a player draws the **last card of the draw pile**, the round
 ends. That player may swap it with one of their own, or decline. **No discard, no effect, no
 tapping.** Then everyone reveals and the lowest total wins. A swapped-in last card counts; if
-declined it is set aside and **not scored**. A wrong-tap blind draw taking the last card goes into
-the hand (penalty cards always do) and the round ends with **no swap offered**. **NO reshuffle.**
+declined it is set aside and **not scored**. **NO reshuffle.**
 
-**Scoring.** The round winner scores **0**. A KABOO caller who did **not** win gets **+20**
-(`kabooPenaltyMode: 'added'` — added to their hand total). All others score the sum of their card
-values. Points tally across rounds. Optional **"Matt's pairs"**: a matching pair counts 0 (except
+**Scoring.** The round winner (lowest card total) gets **1 point**; everyone else gets **0**, a failed
+KABOO caller included (owner's rule, 2026-12-25). `PlayerState.score` is the number of rounds won in
+this room; most wins takes the game. The scoreboard shows it next to the card total of the round,
+which is only known at `reveal`. Optional **"Matt's pairs"**: a matching pair counts 0 (except
 red kings); behind `rules.mattsPairs`, **default off**.
 
 ---
@@ -233,15 +239,15 @@ Each has a **flag** and a **default currently implemented**. Every flag here exi
 | # | Question | Flag | Default now | Notes |
 |---|---|---|---|---|
 | 1 | Tie-break for round winner | `rules.tieBreak` | `'seatOrder'` — ties broken by seat order walking left from the dealer | Deterministic, leaks nothing |
-| 2 | How a multi-round game ends | `rules.endCondition` / `rounds` / `scoreLimit` | `'fixedRounds'`, `rounds: 5` | Alternative implemented: `'scoreThreshold'` (first to `scoreLimit`=100) |
+| 2 | How a multi-round game ends | `rules.endCondition` / `rounds` / `scoreLimit` | `'fixedRounds'`, `rounds: 5` | Most round wins takes the game. Alternative implemented: `'scoreThreshold'` (first to `scoreLimit`=3 wins) |
 | 3 | Exact tap-window closing time | `rules.tapClosesOnDiscardChange` | `true` — a tap is stale once the discard top changes | Taps also rejected during `finalSwap` |
-| 4 | Does a tap timeout count as a wrong tap? | `rules.tapTimeoutIsWrongTap` | `true` — abandoning a claimed tap draws a penalty card | Stops "claim a tap to block others, then let it expire" |
-| 5 | Counter-KABOO semantics ("the gist does not define this fully") | `rules.counterKaboo` | **minimal reading**: a counter-caller skips their turn; scored exactly like a KABOO caller (0 if they win, +20 if not); does not extend or restart the final-turn count | One counter per round per player |
+| 4 | Does a tap timeout count as a wrong tap? | `rules.tapTimeoutIsWrongTap` | `true` — abandoning a claimed tap adds the top discard to your hand | Stops "claim a tap to block others, then let it expire" |
+| 5 | Counter-KABOO semantics ("the gist does not define this fully") | `rules.counterKaboo` | **minimal reading**: a counter-caller skips their turn; scored exactly like a KABOO caller (1 point if they win, 0 if not); does not extend or restart the final-turn count | One counter per round per player |
 | 6 | Do red kings match other kings for tapping? | `rules.redKingsMatchRank` | `true` — tapping matches on **rank**, so K matches K regardless of colour | "Matt's pairs" still excludes red kings |
-| 7 | Nobody readies during `peek` | `rules.peekDeadlineMs` | `45_000`, auto-readies everyone when it passes | Fired by the room's alarm (§7, 2026-10-16) |
+| 7 | Nobody readies during `peek` | `rules.peekDeadlineMs` | `30_000`, auto-readies everyone when it passes | Fired by the room's alarm (§7, 2026-10-16) |
 | 7b | May you tap the card you just put on the pile yourself? | `rules.tapOwnDiscard` | `false` — owner's rule (2026-12-08). The discarder sees no Tap button and a claim is `E_ILLEGAL` | `GameState.discardBy` records who put the top down; a draw from the discard clears it (the uncovered card is open to all) |
 | 8 | Hard guard against a round that never ends (players ping-pong the discard forever without consuming the deck) | `rules.turnLimit` | `500` turns, then the round force-ends into `reveal` | Guarantees "a round always terminates" |
-| 9 | How much of a failed call is the penalty? | `rules.kabooPenaltyMode` / `kabooPenaltyPoints` | `'added'` + `20` — the caller keeps their hand score and adds 20 | Alternative implemented: a flat-penalty mode |
+| 9 | Does a failed KABOO call cost anything? | none | **No**: the caller just does not win the round. `RoundResult.penaltyIds` still names them | The +20 penalty went away with cumulative card points (2026-12-25) |
 | 10 | Hand size | `rules.handSize` | `4` | Fixed by the brief; a flag so tests can vary it |
 
 Also implemented, **defaulted off**: `rules.jokers`, `rules.mattsPairs`.
@@ -261,11 +267,11 @@ after ~12h of no writes** (Redis `EXPIRE`, refreshed on every write).
 | 2026-10-15 | Tokens extracted from the reference site via **real computed styles** (headless Chromium + `getComputedStyle` over the whole DOM), not a screenshot | The brief requires real values; guesses drift | Reading the Tailwind source only (misses which utilities land); eyeballing a screenshot |
 | 2026-10-15 | Engine is **dependency-free and IO-free**; `now` and `rng` arrive via `Ctx`, and `applyAction` **deep-clones** its input and returns a new state | Pure, unit- and property-testable, movable to a plain Node server later; state is small, so cloning removes a class of aliasing bugs for no real cost | `Date.now()`/`Math.random()` inside the engine; persistent/immutable structural sharing |
 | 2026-10-15 | **Hidden cards project as `{index, occupied, gen}` — never with a card id.** `gen` bumps whenever that slot's contents change | The brief asks to animate "by card ID", but a card id for a face-down card **leaks its face**: discard reveals publish `{id, rank}`, so `id` ⇒ value. `gen` still gives a stable animation key and still signals *that* the card changed (which you'd see in real life) | Sending ids for own hand (leaks); sending nothing (can't animate); server-side "your peeked cards" (brief says peeks are transient) |
-| 2026-10-15 | The **drawn card is private to the drawer** from the deck; public from the discard | Matches the physical game — you look at a drawn card privately | Treating all draws as public |
+| 2026-10-15 | The **drawn card is private to the drawer** (a card taken from the discard is no longer a drawn card, 2026-12-25) | Matches the physical game — you look at a drawn card privately | Treating all draws as public |
 | 2026-10-15 | Tap is **two-step**: `TAP` (claim) then `TAP_CHOOSE` (name the card) | A mistap costs a penalty card, so claim-then-aim is fairer on touch; the race is still settled atomically by the CAS | Single-step atomic `TAP {card}` (loses the race on a fat finger) |
 | 2026-10-15 | Effects with a free look (Q's received card) **auto-reveal** to the actor instead of prompting | Saves a round trip for an action that is never disadvantageous | Separate `EFFECT_CONFIRM` step |
 | 2026-10-15 | **`LogEntry` has no `card` field at all**, so the type cannot carry a face. Found by the property fuzz: a card discarded in the open was logged with its face, so once it was taken into a hand everyone could still read it | No per-slot projection can undo a face published earlier and stored forever. Removing the field makes the leak structurally impossible rather than a rule to remember | "Don't log faces" as a convention — it already was, and the bug happened anyway |
-| 2026-10-15 | **`revealRound` settles loose cards** before scoring: a card the turn player still held goes into their hand; a deck-out card still under consideration is treated as declined | Fuzz bug (seed 1050406591): a wrong-tap penalty drawing the **last** card ends the round while the turn player is mid-draw, and clearing the field deleted that card from the game | Clearing the field (loses a card); refusing the penalty (contradicts the house rule) |
+| 2026-10-15 | **`revealRound` settles loose cards** before scoring: a card the turn player still held goes into their hand; a deck-out card still under consideration is treated as declined | Fuzz bug (seed 1050406591), under the old blind penalty (changed 2026-12-25): a wrong-tap penalty drawing the **last** card ended the round while the turn player is mid-draw, and clearing the field deleted that card from the game | Clearing the field (loses a card); refusing the penalty (contradicts the house rule) |
 | 2026-10-15 | `Projection.peekableSlots` exposes exactly which slots are legal to look at, and during a King effect `EFFECT_KING_DECIDE` is advertised **instead of** `EFFECT_SKIP` once the two cards are known | The "`legalActions` is honest" test caught two bugs: `PEEK` advertised for any unready player though the handler accepts only slots 2–3, once each (the client cannot derive this from `phase`); and `EFFECT_SKIP` advertised where the resolver refuses it | Letting the UI re-derive "the bottom two" (it got it wrong); accepting a peek at any slot (breaks the rule); advertising both and letting one fail (a button that does nothing) |
 | 2026-10-15 | fast-check's **generator seed is pinned** (`FC_SEED = 20261015`), and every counterexample is promoted to a named regression case | A fresh seed per run made failures unreproducible: the counterexample appeared once and vanished | Unpinned seeds (red builds you cannot replay) |
 | 2026-10-15 | `Projection.discardSeq` is public, and the client-side contract has its own test file that plays whole games **from `project()` output alone** | Found by writing the client: a `TAP` must carry the `seenSeq` it was reacting to and **no other field could supply it**, so tapping was unimplementable. A safe projection that omits what a client needs to act is still broken — invisible until a human clicks a button that cannot work. Leaks nothing: anyone can count the pile | Using `version` as the sequence (it moves for unrelated reasons, so every tap would read as stale); omitting `seenSeq` (gives up the anti-stale guarantee) |
@@ -310,6 +316,14 @@ after ~12h of no writes** (Redis `EXPIRE`, refreshed on every write).
 | 2026-10-17 | **Found by driving the UI, not by a test: in Vue, read a computed before mutating what it derives from.** `GameScreen.onSlot` reset `chosen` and then switched on `intent` — which is computed from `chosen`, so every pick was a pick with no intent and nothing was sent | The React version captured the intent at render time; Vue's computed is live. It looked like "Swap does nothing" in the browser and was invisible to every unit test. Now captured into a local first, with a comment | — |
 | 2026-12-06 | **A 3D table (Three.js), the default where WebGL exists; the flat table stays one tap away** (`3D` in the top bar, remembered per device under `kaboo.table`). Plain white room; cards lie face-down on it; the card you drew is **held up in your hand** in front of the camera; another player's drawn card stands at their seat, back to you; an open peek notice lifts that card at its slot, face to you. Every `planFlights` move is flown as a ghost on an arc that turns over when the face changes, plus a deal at each new round | Fed from the same projection and the same peek notices as the 2D table, so it cannot show more: a face-down card's front material is the back texture too. Controls are real transparent `<button>`s placed over each card every frame (min 44px), with the 2D labels, so keyboard, screen readers and the UI drive work unchanged. Three.js is a lazy chunk (~138 KB gzip) fetched only in 3D. The table is sized to the visible board, so a notice that grows the dock shrinks the scene instead of hiding your own row | TresJS (a second abstraction over the same library); raycast picking on the canvas (no focus, no labels, no 44px floor); 3D as opt-in (it is what the owner asked for); holding your whole hand fanned (in Kaboo you do not know your own cards) |
 | 2026-12-08 | **You may not tap the card you put on the pile** (`rules.tapOwnDiscard`, default `false`; `GameState.discardBy`, set by every `push_discard`). `canTap` and `legalActions` are now per viewer | Owner's rule: a tap is a reaction to an opponent's discard. Tracked as "who put the top down" rather than per card: one field, `serde(default)` so rooms stored before it load. Taking the top card back off the pile clears it, because who discarded the uncovered card is not recorded — so nobody is shut out of it | A per-card owner list on the discard (more state for a rule about the top card only); hiding the button only in the UI (the engine must refuse what the UI does not offer, §9) |
+| 2026-12-25 | **The opening look is any two of your own cards, and waits are 30s with a visible countdown.** `PEEK_SLOTS` became `PEEK_COUNT`; the PEEK handler accepts exactly `peekable_slots`; `Projection.peeksLeft` is new. `turnDeadlineMs` 75s → 30s, `peekDeadlineMs` 45s → 30s, and the status line shows the live clock in every phase that has one (`web/src/lib/status.ts`) | Owner's playtest: choosing which cards to remember is part of the game, and nobody should wait long for one player. The turn clock restarts at each step, so a full turn can still take up to 90s. A room dealt before the change keeps its stored clocks | A fixed pair (the old rule); one clock for the whole turn (a slow draw would eat the effect's time); the client counting its own looks (§9: a rule missing from the projection goes in the projection) |
+| 2026-12-25 | **Dark mode changes the page and the menus, never the cards** (`lib/theme.ts` sets `data-theme` on `<html>`; `tokens.css` overrides the page tokens). Follows the device until the player uses the switch, then remembers the choice under `kaboo.theme` | Owner's playtest: too bright. Cards have their own `--c-card-ink` / `--c-card-paper`, which no theme overrides. The dark page is slate, not black, so a black card back still stands out. The 3D room is painted with `--c-bg` | `filter: invert()` (changes the cards); a black page (hides face-down cards) |
+| 2026-12-25 | **Only a card newly drawn from the draw pile has power.** `handle_discard` checks `drawn.from == Deck` | Owner's rule, from playtesting: anyone could take a 7–K off the pile, put it back and use its power again | Trusting the client not to offer it: the engine is the authority |
+| 2026-12-25 | **First-turn lock**: `PlayerState.first_turn_locks` holds the peeked slots; `set_slot`/`clear_slot` drop a slot when its card leaves, `advance_turn` clears the rest. The client reads `Projection.swappableSlots` and `EffectView.canSwap` | Owner's rule, from playtesting. The lock follows the card: if an opponent swaps it away, the new card is not one the player looked at | Deriving it from `peeked` and `turn_count` in the client: a rule in two places |
+| 2026-12-25 | **1 point per round win, instead of adding up card values.** `kabooPenaltyMode` and `kabooPenaltyPoints` are gone; the game goes to the highest score | Owner's rule, from playtesting: the round's card total and the wins in the room are two separate values | Renaming `score` to `wins`: rooms already stored would no longer load |
+| 2026-12-25 | **Taking the discard adds the card to the hand and ends the turn.** `handle_draw` appends a slot; `Drawn.from` and `DrawnView.from` are gone, since a drawn card now always came from the pile | Owner's rule, from playtesting: a red King (-1) is worth holding as an extra card. It replaces the old assumption that the card had to be swapped in | Filling a slot emptied by a tap: positions are the memory game, and penalty cards already get a slot of their own |
+| 2026-12-25 | **A wrong tap adds the top discard to the tapper's hand**, instead of a blind card from the draw pile. `take_discard_top` is shared with taking the discard on your turn | Owner's rule, from playtesting: match the card and your hand shrinks, miss and you take the card you failed to match. A wrong tap can no longer end the round. Tapping wrong on purpose to pick up a red King is allowed: the owner wants the tap to be high risk, high reward | A blind card from the draw pile (the old rule) |
+| 2026-12-25 | **The gap a removed card leaves closes up on screen**, in 2D and 3D. The state still keeps the empty slot, and each card keeps its number | Owner's request: the hole in the row looked wrong. The numbers and the order are enough to remember a card by | Compacting the slots in the engine: every `CardRef`, peek notice and lock would have to be renumbered |
 
 ---
 
@@ -343,6 +357,10 @@ the motion signature.
 | Motion | `--dur`, `--ease`, `--dur-flip` | `150ms`, `cubic-bezier(.4,0,.2,1)`, `240ms` | computed transitions; the flip is our one deliberate exception |
 | Layout | `--gutter`, `--tap-target`, `--card-w`, `--card-ratio` | `16px`, `44px`, `clamp(52px, 15vw, 88px)`, `1.4545` | ours, not the reference's |
 | Focus | `--focus-width` | `4px` | ours — the one control that must never be missed |
+
+**Dark theme:** `:root[data-theme='dark']` in `tokens.css` overrides the page tokens only. Text on a coloured
+fill uses `--c-on-primary` / `--c-on-highlight` / `--c-on-danger`; yellow behind text is `--c-highlight-surface`;
+shadows are `--c-shadow`. Anything drawn on a card uses `--c-card-ink` / `--c-card-paper`, never `--c-ink` / `--c-bg`.
 
 **Component classes** (defined in `tokens.css`; components apply them, never raw values):
 `kb-surface`, `kb-header`, `kb-btn` (`--primary` / `--danger` / `--kaboo`), `kb-chip`
@@ -399,7 +417,8 @@ index clips; at `104%` it does not.
 
 **Things that look wrong but are intentional:**
 - A hand can be **longer than 4** and can contain **empty slots**; `0` cards is legal and auto-KABOOs.
-  Slots are never compacted — render gaps as empty, not as a shifted row.
+  The engine never compacts slots; the UI draws the hand without the gaps (`web/src/lib/slots.ts`),
+  except the spot a tapper may still fill. Cards keep their original numbers.
 - `state.set_aside` holds the **declined last card** so every card id is accounted for exactly once.
 - `legal_actions` must be **honest**: everything it advertises is accepted by `apply_action` in that
   state. `projection.rs` holds it to this. Add a handler branch → update the advertisement in the same commit.
@@ -473,8 +492,7 @@ moved nothing pushes nothing; a moved clock (alarm or lazy read) pushes to every
    reconnect and resync on wake).
 3. **M5 — 3 to 8 seats.** Opponents render in a scrolling row; the brief wants 3–8 seated around the
    table on desktop while keeping the mobile column. The phone layout is full at three opponents.
-4. **A topbar that fits.** It wraps to two rows below about 380px.
-5. **Watch the free-plan quota** once real games run: 100k requests/day, and WebSocket messages and
+4. **Watch the free-plan quota** once real games run: 100k requests/day, and WebSocket messages and
    alarms count toward it.
 
 **Open questions for the user:** §6 #2 (how a multi-round game ends) and #5 (counter-KABOO); and
