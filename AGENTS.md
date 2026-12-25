@@ -125,7 +125,7 @@ crates/
     src/room.rs         the `Room` Durable Object: storage, sockets (hibernating), alarm, crypto RNG
 web/                  ← Vue 3 + TypeScript SPA (Vite)
   src/App.vue           Join → Room (Lobby | Game). One question: is there a stored seat?
-  src/components/       RoomScreen (mounts useGame once) · LobbyScreen · JoinScreen · GameScreen ·
+  src/components/       RoomScreen (mounts useGame once) · LobbyScreen · JoinScreen · Credits · GameScreen ·
                         ActionBar · Card · Hand · CardFlights · PeekTray · StatusPill · ThemeToggle · Scoreboard · GameLog ·
                         Table3D (the 3D centre: canvas + real <button>s laid over the cards)
   src/lib/              api.ts (the only fetch) · socket.ts (the room WebSocket + HTTP fallback) ·

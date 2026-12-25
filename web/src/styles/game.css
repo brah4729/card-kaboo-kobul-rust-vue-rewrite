@@ -766,6 +766,31 @@ button.kb-card:enabled:active {
   outline-offset: 2px;
 }
 
+.kb-credits {
+  font-size: var(--text-sm);
+  color: var(--c-ink-muted);
+}
+
+.kb-credits__line {
+  margin: 0;
+}
+
+/* Padded to a full tap target without spreading the lines apart visually. */
+.kb-credits__link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tap-target);
+  color: var(--c-ink);
+  font-weight: var(--fw-bold);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.kb-credits__link:focus-visible {
+  outline: var(--focus-width) solid var(--c-primary);
+  outline-offset: 2px;
+}
+
 /* The room code is read aloud, so it is large, mono and unmissable. */
 .kb-chip--room {
   align-self: flex-start;

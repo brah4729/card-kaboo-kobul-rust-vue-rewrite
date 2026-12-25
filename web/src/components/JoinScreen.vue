@@ -8,6 +8,7 @@ import { computed, ref } from 'vue';
 import { createRoom, joinRoom } from '@/lib/api';
 import { isRoomError, normalizeRoomCode } from '@/lib/protocol';
 import type { StoredSession } from '@/lib/session';
+import Credits from './Credits.vue';
 import ThemeToggle from './ThemeToggle.vue';
 
 defineProps<{ notice: string | null }>();
@@ -79,5 +80,6 @@ async function submit(): Promise<void> {
 
     <p v-if="error ?? notice" class="kb-error" role="alert">{{ error ?? notice }}</p>
     <ThemeToggle />
+    <Credits />
   </main>
 </template>

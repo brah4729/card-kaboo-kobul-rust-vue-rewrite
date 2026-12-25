@@ -148,4 +148,6 @@ Nothing is blocked, since each has a working default, but these were not fully d
 
 ---
 
+*Inspired by the original [card-kaboo-kobul](https://github.com/Evan52436/card-kaboo-kobul) by Evan52436, which this project is a fork of.*
+
 *Rules reference: [Kaboo - Rules (gist by dxlbnl)](https://gist.github.com/dxlbnl/54fe34c9d61c89f7c3b0c224ba17a4e5), plus the house rules above.*
